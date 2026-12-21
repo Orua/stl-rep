@@ -7,8 +7,11 @@ STL 是中国玩家组织的公益性《星际争霸》业余联赛，已积累�
 STL 维护者 Orua 从 2003 年虫族内战、2005 年火星十字等长期失步的录像入手，逐场复验并推动播放器按历史规则自动匹配。排查发现，原模拟在神族探机刹车后重复判断建造距离。探机可能已经因惯性滑出范围，后续建筑、单位编号及交战结果因此偏离。加入制动前判距候选并做整场校验后，两场火星十字都能完整播放。
 
 - [兼容性改进、样本统计和复核方法](replay-compatibility.md)
-- [打开 STL 网页播放器](https://cnstl.cn/stlrep/index.html)
+- [直接使用最新版 GitHub Pages 播放器](https://orua.github.io/stl-rep/)
+- [STL 官网播放器](https://cnstl.cn/stlrep/index.html)
 - [命令行诊断及编译说明](tools/replay-cli/README.md)
+
+**English** · [Open the browser viewer](https://orua.github.io/stl-rep/) and drop a local `.rep` file. The viewer can automatically select historical game rules when they explain the entire recorded match. [Compatibility findings and test results](replay-compatibility.md).
 
 ## 本地观看录像
 
