@@ -2,16 +2,14 @@
 
 STL 是中国玩家组织的公益性《星际争霸》业余联赛，已积累二十多年的比赛录像。本项目为 STL 录像库提供中文回放工具，让玩家在浏览器里打开经典版和重制版的 `.rep` 文件，重看过去的比赛。 [打开 STL 录像库](https://cnstl.cn/app/index.html#match/1/replays)
 
-## 2026-12-21 老录像恢复
+## 1.5.34 老录像兼容性修复
 
-STL 维护者 Orua 从 2003 年虫族内战、2005 年火星十字等长期失步的录像入手，逐场复验并推动播放器按历史规则自动匹配。排查发现，原模拟在神族探机刹车后重复判断建造距离。探机可能已经因惯性滑出范围，后续建筑、单位编号及交战结果因此偏离。加入制动前判距候选并做整场校验后，两场火星十字都能完整播放。
+- **修复两场 2005 年火星十字录像中途失步。** 探机建造时保留制动前的距离判定，两场原先在 20:34 和 31:13 失步的录像均可完整播放。
+- **恢复多场早期虫族对局。** 补齐旧版工蜂建造恢复、潜伏者钻地碰撞和生产建筑集结规则。2003 年的一场虫族内战已完整复验。
+- **修复延迟选兵误报。** 核对指令发出窗口内的单位记录，命令行复验中的 8 场零星异常已归零。
+- **自动切换兼容规则。** 播放器遇到操作矛盾时会核对候选规则，整场通过后自动回到原播放位置。
 
-- [兼容性改进、样本统计和复核方法](replay-compatibility.md)
-- [直接使用最新版 GitHub Pages 播放器](https://orua.github.io/stl-rep/)
-- [STL 官网播放器](https://cnstl.cn/stlrep/index.html)
-- [命令行诊断及编译说明](tools/replay-cli/README.md)
-
-**English** · [Open the browser viewer](https://orua.github.io/stl-rep/) and drop a local `.rep` file. The viewer can automatically select historical game rules when they explain the entire recorded match. [Compatibility findings and test results](replay-compatibility.md).
+[查看完整修复清单和验收结果](replay-compatibility.md) · [打开网页播放器](https://cnstl.cn/stlrep/index.html) · [GitHub Pages](https://orua.github.io/stl-rep/)
 
 ## 本地观看录像
 
