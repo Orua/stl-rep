@@ -33,7 +33,8 @@ var C_START_LOCATION_Y = 16;
 
 var C_MPQ_FILENAMES = ["StarDat.mpq", "BrooDat.mpq", "Patch_rt.mpq"];
 var C_MPQ_BASE_URL = (window.OPENBW_MPQ_BASE_URL || "https://dgant.github.io/mpqs").replace(/\/$/, "");
-var C_DEFAULT_MPQ_SOURCES = [C_MPQ_BASE_URL + "/STARDAT.MPQ", C_MPQ_BASE_URL + "/BROODAT.MPQ", C_MPQ_BASE_URL + "/patch_rt.mpq"];
+var C_MPQ_PATHS = ["STARDAT.MPQ", "BROODAT.MPQ", "patch_rt.mpq"];
+var mpqMirrorRanking = null;
 var C_MUSIC_BASE_URL = (window.OPENBW_MUSIC_BASE_URL || "https://dgant.github.io/mpqs/Music").replace(/\/$/, "");
 var C_MUSIC_TRACKS_BY_RACE = {
 	0: ["17. Zerg 1.mp3", "18. Zerg 2.mp3", "19. Zerg 3.mp3", "20. Zerg (Brood War).mp3"],
@@ -59,7 +60,7 @@ var load_replay_data_arr = null;
 var replayPlaylist = [];
 var replayPlaylistIndex = -1;
 var remoteReplayStatus = null;
-var query_params = new URLSearchParams(window.location.search);
+var query_params = replay_query_params;
 var requestedReplayFrame = (() => {
 	var value = parseInt(query_params.get('frame') || '', 10);
 	return Number.isFinite(value) && value >= 0 ? value : null;
@@ -100,7 +101,7 @@ var musicState = {
 	suppressPauseSync: false
 };
 var viewerWindowFocused = true;
-var currentReplaySourceUrl = query_params.get('rep') || null;
+var currentReplaySourceUrl = ajax_object.replay_file || null;
 var pendingRequestedReplayFrame = null;
 var playbackStateMonitor = {
 	lastFrame: null,
@@ -144,9 +145,38 @@ jQuery(document).ready( function($) {
 	
 	initialize_resource_consent();
 
+	var toolbars = document.querySelectorAll("#replay-map-tools, .rv-rc-controls");
+	toolbars.forEach(function(toolbar) {
+		toolbar.addEventListener("pointermove", function(event) {
+			if (event.pointerType === "touch") return;
+			var button = event.target.closest(".replay-map-tool");
+			if (!button) return;
+			var label = button.querySelector(".replay-map-tool-label");
+			var left = event.clientX + 14;
+			if (left + label.offsetWidth > window.innerWidth - 8) {
+				left = event.clientX - label.offsetWidth - 12;
+			}
+			label.style.left = Math.max(8, left) + "px";
+			var top = event.clientY + 16;
+			if (top + label.offsetHeight > window.innerHeight - 8) top = event.clientY - label.offsetHeight - 12;
+			label.style.top = Math.max(8, top) + "px";
+			label.classList.add("is-pointer-positioned");
+		});
+		toolbar.addEventListener("pointerout", function(event) {
+			var button = event.target.closest(".replay-map-tool");
+			if (!button || button.contains(event.relatedTarget)) return;
+			var label = button.querySelector(".replay-map-tool-label");
+			label.classList.remove("is-pointer-positioned");
+			label.style.removeProperty("left");
+			label.style.removeProperty("top");
+		});
+	});
+
 	initialize_canvas(canvas);
+	install_wheel_zoom(canvas);
 	install_canvas_resize_watcher();
 	install_mobile_camera_controls(canvas);
+	install_edge_camera_controls(canvas);
 	
 	add_drag_and_drop_listeners(document.body, canvas);
 	document.getElementById("select_rep_file").addEventListener("change", on_rep_file_select, false);
@@ -162,9 +192,9 @@ jQuery(document).ready( function($) {
  * Sets up the initial canvas look.
  */
 function initialize_canvas(canvas) {
-	document.title = window.OPENBW_WINDOW_TITLE || "STL 星际争霸录像播放器";
+	document.title = window.OPENBW_WINDOW_TITLE || "StarCraft Replay Viewer";
 	Module.setWindowTitle = function() {
-		document.title = window.OPENBW_WINDOW_TITLE || "STL 星际争霸录像播放器";
+		document.title = window.OPENBW_WINDOW_TITLE || "StarCraft Replay Viewer";
 	};
 	
 	canvas.height = '300';
@@ -244,6 +274,130 @@ function show_loading_files_screen(message) {
 	$('body').addClass('pregame-active');
 	if (notes) notes.style.display = 'none';
 	set_pregame_dropzone_status("正在加载游戏资源", message);
+}
+
+function show_resource_download_progress(message, sizes) {
+	show_loading_files_screen(message);
+	var panel = document.querySelector(".pregame-dropzone");
+	var progress = document.createElement("progress");
+	progress.className = "resource-download-progress";
+	progress.setAttribute("aria-label", "游戏资源下载进度");
+	var detail = document.createElement("div");
+	detail.className = "resource-download-detail";
+	panel.append(progress, detail);
+	var loaded = sizes.map(function() { return 0; });
+
+	function update(index, bytes, total) {
+		loaded[index] = bytes;
+		if (total > 0) sizes[index] = total;
+		var received = loaded.reduce(function(sum, count) { return sum + count; }, 0);
+		var expected = sizes.reduce(function(sum, count) { return sum + count; }, 0);
+		progress.max = expected;
+		progress.value = received;
+		var percent = Math.min(100, Math.floor(100 * received / expected));
+		detail.textContent = percent + "% · " + (received / 1000000).toFixed(1) +
+			" / " + (expected / 1000000).toFixed(1) + " MB";
+	}
+	update(0, 0, sizes[0]);
+	return update;
+}
+
+async function sample_mpq_mirror(base) {
+	var sampleSize = 256 * 1024;
+	var controller = new AbortController();
+	var timer = setTimeout(function() { controller.abort(); }, 4500);
+	var start = performance.now();
+	var received = 0;
+	try {
+		var response = await fetch(base + "/" + C_MPQ_PATHS[0], {
+			headers: {Range: "bytes=0-" + (sampleSize - 1)},
+			cache: "no-store",
+			signal: controller.signal
+		});
+		// A server that ignores Range must not send the entire archive as a speed test.
+		if (response.status !== 206 || !response.body) return 0;
+		var reader = response.body.getReader();
+		while (received < sampleSize) {
+			var chunk = await reader.read();
+			if (chunk.done) break;
+			received += chunk.value.byteLength;
+		}
+	} catch (error) {
+		if (error.name !== "AbortError") return 0;
+	} finally {
+		clearTimeout(timer);
+		controller.abort();
+	}
+	return Math.min(sampleSize, received) / Math.max(1, performance.now() - start);
+}
+
+function rank_mpq_mirrors() {
+	if (!mpqMirrorRanking) {
+		var sources = [...new Set((window.OPENBW_MPQ_MIRRORS || [C_MPQ_BASE_URL])
+			.map(function(base) { return base.replace(/\/$/, ""); }))];
+		mpqMirrorRanking = sources.length < 2 ? Promise.resolve(sources) :
+			Promise.all(sources.map(async function(base) {
+				return {base: base, speed: await sample_mpq_mirror(base)};
+			})).then(function(results) {
+				return results.sort(function(a, b) { return b.speed - a.speed; })
+					.map(function(result) { return result.base; });
+			});
+	}
+	return mpqMirrorRanking;
+}
+
+async function download_mpq_from_mirrors(path, onProgress) {
+	var sources = await rank_mpq_mirrors();
+	var lastError;
+	for (var base of sources) {
+		try {
+			onProgress(0, 0);
+			var blob = await download_mpq(base + "/" + path, onProgress);
+			var signature = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+			if (signature[0] !== 77 || signature[1] !== 80 || signature[2] !== 81 || signature[3] !== 26) {
+				throw new Error("资源文件格式无效。");
+			}
+			return blob;
+		} catch (error) {
+			lastError = error;
+		}
+	}
+	throw lastError || new Error("没有可用的下载源。");
+}
+
+function download_mpq(url, onProgress) {
+	return new Promise(function(resolve, reject) {
+		var req = new XMLHttpRequest();
+		req.open("GET", url, true);
+		req.responseType = "blob";
+		req.timeout = 600000;
+		var idleTimer;
+		var lastLoaded = 0;
+		function reset_idle_timer() {
+			clearTimeout(idleTimer);
+			idleTimer = setTimeout(function() { req.abort(); }, 25000);
+		}
+		req.onprogress = function(event) {
+			if (event.loaded > lastLoaded) reset_idle_timer();
+			lastLoaded = event.loaded;
+			onProgress(event.loaded, event.lengthComputable ? event.total : 0);
+		};
+		req.onloadend = function() { clearTimeout(idleTimer); };
+		req.onabort = function() { reject(new Error("此下载源长时间未传输数据。")); };
+		req.onload = function() {
+			if (req.status === 200 && req.response && req.response.size) {
+				onProgress(req.response.size, req.response.size);
+				resolve(req.response);
+			} else {
+				reject(new Error("下载失败（HTTP " + req.status + "）"));
+			}
+		};
+		req.onerror = req.ontimeout = function() {
+			reject(new Error("下载失败，请检查网络。"));
+		};
+		reset_idle_timer();
+		req.send();
+	});
 }
 
 function reset_loading_files_screen() {
@@ -393,8 +547,7 @@ function get_viewer_runtime_state() {
 		isDone: false,
 		isCatchingUp: false,
 		playbackRequested: false,
-		advancingFrames: false,
-		canCopyReplayLink: !!currentReplaySourceUrl
+		advancingFrames: false
 	};
 	if (!hasReplay) return state;
 	state.currentFrame = _replay_get_value(2);
@@ -420,7 +573,6 @@ function viewer_runtime_ui_signature(state) {
 		state.isDone ? 1 : 0,
 		state.isCatchingUp ? 1 : 0,
 		state.targetFrame,
-		state.canCopyReplayLink ? 1 : 0,
 		state.advancingFrames ? 1 : 0
 	].join('|');
 }
@@ -437,9 +589,6 @@ function sync_viewer_runtime_state(force) {
 	viewerRuntimeUiLastSyncAt = now;
 	if (typeof update_play_pause_button === "function") {
 		update_play_pause_button(state);
-	}
-	if (typeof update_permalink_button === "function") {
-		update_permalink_button(state);
 	}
 	if (typeof sync_music_playback_state === "function") {
 		sync_music_playback_state(state);
@@ -744,71 +893,209 @@ function add_drag_and_drop_listeners(element, canvas) {
 	}, false);
 }
 
-function install_mobile_camera_controls(canvas) {
-	if (!canvas) return;
-	var touchState = null;
-	var suppressMouseUntil = 0;
-	var isTouchViewport = function() {
-		return typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-	};
-	var isMinimapTouch = function(clientX, clientY, rect) {
-		var localX = clientX - rect.left;
-		var localY = clientY - rect.top;
-		var minimapSize = 128;
-		return localX >= 0 && localX <= minimapSize && localY >= rect.height - minimapSize && localY <= rect.height;
-	};
-	var updateCameraFromTouch = function(clientX, clientY) {
-		if (!touchState || typeof _ui_set_screen_center_manual !== "function" || typeof _ui_get_screen_pos !== "function") return;
-		var rect = canvas.getBoundingClientRect();
-		var scaleX = rect.width ? Module.canvas.width / rect.width : 1;
-		var scaleY = rect.height ? Module.canvas.height / rect.height : 1;
-		var deltaX = Math.round((clientX - touchState.startX) * scaleX);
-		var deltaY = Math.round((clientY - touchState.startY) * scaleY);
-		_ui_set_screen_center_manual(
-			touchState.screenPosX - deltaX + Math.round(Module.canvas.width / 2),
-			touchState.screenPosY - deltaY + Math.round(Module.canvas.height / 2)
-		);
-	};
+function install_wheel_zoom(canvas) {
+	var lastStep = -Infinity;
+	canvas.addEventListener("wheel", function(event) {
+		if (!event.deltaY || event.ctrlKey || event.metaKey || exportRenderSize ||
+			!main_has_been_called || document.body.classList.contains("pregame-active")) return;
+		event.preventDefault();
+		var now = performance.now();
+		if (now - lastStep < 75) return;
+		lastStep = now;
+		if (event.deltaY < 0) zoomIn();
+		else zoomOut();
+		request_static_repaint_if_needed();
+	}, {passive: false});
+}
 
-	canvas.style.touchAction = 'none';
-	canvas.addEventListener("touchstart", function(e) {
-		if (!isTouchViewport() || !e.touches.length) return;
-		var touch = e.touches[0];
-		var rect = canvas.getBoundingClientRect();
-		if (isMinimapTouch(touch.clientX, touch.clientY, rect)) return;
-		suppressMouseUntil = Date.now() + 700;
-		touchState = {
-			startX: touch.clientX,
-			startY: touch.clientY,
-			screenPosX: typeof _ui_get_screen_pos === "function" ? _ui_get_screen_pos(0) : 0,
-			screenPosY: typeof _ui_get_screen_pos === "function" ? _ui_get_screen_pos(1) : 0
-		};
-		e.preventDefault();
-	}, { passive: false });
-	canvas.addEventListener("touchmove", function(e) {
-		if (!touchState || !isTouchViewport() || !e.touches.length) return;
-		suppressMouseUntil = Date.now() + 700;
-		updateCameraFromTouch(e.touches[0].clientX, e.touches[0].clientY);
-		e.preventDefault();
-	}, { passive: false });
-	canvas.addEventListener("touchend", function(e) {
-		if (!touchState || !isTouchViewport()) return;
-		suppressMouseUntil = Date.now() + 700;
-		if (e.changedTouches.length) {
-			updateCameraFromTouch(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+function install_edge_camera_controls(canvas) {
+	var indicator = document.getElementById("edge-pan-indicator");
+	var cornerBand = 24;
+	var speed = 720; // CSS pixels per second, independent of zoom and direction.
+	var direction = null;
+	var animation = null;
+	var previousTime = null;
+	var remainderX = 0;
+	var remainderY = 0;
+
+	function stop() {
+		direction = null;
+		if (animation !== null) cancelAnimationFrame(animation);
+		animation = previousTime = null;
+		remainderX = remainderY = 0;
+		indicator.setAttribute("hidden", "");
+	}
+
+	function can_pan() {
+		return main_has_been_called && !exportRenderSize && !window.matchMedia("(hover: none)").matches &&
+			document.body.classList.contains("replay-hud-active") &&
+			!document.body.classList.contains("pregame-active") &&
+			!document.querySelector("dialog[open], .reveal[aria-hidden='false']") &&
+			typeof _ui_set_screen_center_manual === "function" &&
+			typeof _ui_get_screen_pos === "function";
+	}
+
+	function move_camera(time) {
+		animation = null;
+		if (!direction || !can_pan()) {
+			stop();
+			return;
 		}
-		touchState = null;
-		e.preventDefault();
-	}, { passive: false });
-	canvas.addEventListener("touchcancel", function() {
-		touchState = null;
-	}, { passive: true });
-	["mousedown", "mouseup", "click", "dblclick", "contextmenu"].forEach(function(type) {
-		canvas.addEventListener(type, function(e) {
-			if (!isTouchViewport()) return;
-			if (Date.now() >= suppressMouseUntil) return;
-			e.preventDefault();
-			e.stopPropagation();
+
+		var elapsed = previousTime === null ? 0 : Math.min(0.05, (time - previousTime) / 1000);
+		previousTime = time;
+		var distance = speed * elapsed / Math.hypot(direction.x, direction.y);
+		var view = canvas.getBoundingClientRect();
+		remainderX += direction.x * distance * canvas.width / Math.max(1, view.width);
+		remainderY += direction.y * distance * canvas.height / Math.max(1, view.height);
+		var stepX = Math.trunc(remainderX);
+		var stepY = Math.trunc(remainderY);
+		remainderX -= stepX;
+		remainderY -= stepY;
+		if (stepX || stepY) {
+			_ui_set_screen_center_manual(
+				_ui_get_screen_pos(0) + Math.floor(canvas.width / 2) + stepX,
+				_ui_get_screen_pos(1) + Math.floor(canvas.height / 2) + stepY
+			);
+			request_static_repaint_if_needed();
+		}
+		animation = requestAnimationFrame(move_camera);
+	}
+
+	// Browsers report where the pointer exits, then stop delivering motion outside.
+	window.addEventListener("pointerout", function(event) {
+		if (event.relatedTarget || event.pointerType !== "mouse" || event.buttons || !can_pan()) return;
+		var x = event.clientX;
+		var y = event.clientY;
+		var distanceX = Math.min(x, window.innerWidth - 1 - x);
+		var distanceY = Math.min(y, window.innerHeight - 1 - y);
+		if (Math.min(distanceX, distanceY) > cornerBand) return;
+		var dx = distanceX <= cornerBand ? (x < window.innerWidth / 2 ? -1 : 1) : 0;
+		var dy = distanceY <= cornerBand ? (y < window.innerHeight / 2 ? -1 : 1) : 0;
+		stop();
+		direction = {x: dx, y: dy};
+		indicator.style.setProperty("--pan-x", dx < 0 ? "22px" : dx > 0 ? "calc(100% - 22px)" : "50%");
+		indicator.style.setProperty("--pan-y", dy < 0 ? "22px" : dy > 0 ? "calc(100% - 22px)" : "50%");
+		indicator.style.setProperty("--pan-angle", Math.atan2(dy, dx) + "rad");
+		indicator.removeAttribute("hidden");
+		animation = requestAnimationFrame(move_camera);
+	});
+	window.addEventListener("pointerover", function(event) {
+		if (!event.relatedTarget && direction) stop();
+	});
+	window.addEventListener("pointermove", function() {
+		if (direction) stop();
+	});
+	window.addEventListener("pointerdown", stop);
+	window.addEventListener("blur", stop);
+	document.addEventListener("visibilitychange", stop);
+}
+
+function install_mobile_camera_controls(canvas) {
+	var gesture = null;
+	var minimapGesture = false;
+	var suppressMouseUntil = 0;
+
+	function is_minimap_touch(touch) {
+		if (typeof _ui_get_minimap_rect !== "function") return false;
+		var rect = canvas.getBoundingClientRect();
+		if (!rect.width || !rect.height) return false;
+		var x = (touch.clientX - rect.left) * canvas.width / rect.width;
+		var y = (touch.clientY - rect.top) * canvas.height / rect.height;
+		return x >= _ui_get_minimap_rect(0) && x < _ui_get_minimap_rect(2) &&
+			y >= _ui_get_minimap_rect(1) && y < _ui_get_minimap_rect(3);
+	}
+
+	function take_touch(event) {
+		suppressMouseUntil = Date.now() + 700;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+	}
+
+	function pinch_distance(touches) {
+		return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+	}
+
+	function start_pan(touch) {
+		gesture = {x: touch.clientX, y: touch.clientY, screenX: _ui_get_screen_pos(0), screenY: _ui_get_screen_pos(1)};
+	}
+
+	function pan(touch) {
+		var rect = canvas.getBoundingClientRect();
+		var dx = (touch.clientX - gesture.x) * canvas.width / Math.max(1, rect.width);
+		var dy = (touch.clientY - gesture.y) * canvas.height / Math.max(1, rect.height);
+		_ui_set_screen_center_manual(
+			Math.round(gesture.screenX - dx + canvas.width / 2),
+			Math.round(gesture.screenY - dy + canvas.height / 2)
+		);
+	}
+
+	function zoom_pinch(touches) {
+		var distance = pinch_distance(touches);
+		var factor = distance / gesture.span;
+		if (factor > 1 / 1.13 && factor < 1.13) return;
+		var x = (touches[0].clientX + touches[1].clientX) / 2;
+		var y = (touches[0].clientY + touches[1].clientY) / 2;
+		var oldRect = canvas.getBoundingClientRect();
+		var worldX = _ui_get_screen_pos(0) + (x - oldRect.left) * canvas.width / Math.max(1, oldRect.width);
+		var worldY = _ui_get_screen_pos(1) + (y - oldRect.top) * canvas.height / Math.max(1, oldRect.height);
+		var previousZoom = zoomLevel;
+		if (factor >= 1.13) zoomIn();
+		else zoomOut();
+		gesture.span = Math.max(1, distance);
+		if (zoomLevel === previousZoom) return;
+		var rect = canvas.getBoundingClientRect();
+		_ui_set_screen_center_manual(
+			Math.round(worldX + canvas.width / 2 - (x - rect.left) * canvas.width / Math.max(1, rect.width)),
+			Math.round(worldY + canvas.height / 2 - (y - rect.top) * canvas.height / Math.max(1, rect.height))
+		);
+	}
+
+	canvas.style.touchAction = "none";
+	canvas.addEventListener("touchstart", function(event) {
+		if (!main_has_been_called || exportRenderSize || minimapGesture ||
+			typeof _ui_set_screen_center_manual !== "function" || typeof _ui_get_screen_pos !== "function") return;
+		if (!gesture && event.touches.length === 1 && is_minimap_touch(event.touches[0])) {
+			minimapGesture = true;
+			suppressMouseUntil = 0;
+			return;
+		}
+		if (event.touches.length >= 2) gesture = {span: Math.max(1, pinch_distance(event.touches))};
+		else if (event.touches.length === 1) start_pan(event.touches[0]);
+		take_touch(event);
+	}, {passive: false, capture: true});
+	canvas.addEventListener("touchmove", function(event) {
+		if (!gesture || !event.touches.length) return;
+		take_touch(event);
+		if (event.touches.length >= 2) {
+			if (!gesture.span) gesture = {span: Math.max(1, pinch_distance(event.touches))};
+			else zoom_pinch(event.touches);
+		} else if (!gesture.span) {
+			pan(event.touches[0]);
+		}
+		request_static_repaint_if_needed();
+	}, {passive: false, capture: true});
+	canvas.addEventListener("touchend", function(event) {
+		if (minimapGesture) {
+			if (!event.touches.length) minimapGesture = false;
+			return;
+		}
+		if (!gesture) return;
+		take_touch(event);
+		if (event.touches.length === 1) start_pan(event.touches[0]);
+		else if (event.touches.length >= 2) gesture = {span: Math.max(1, pinch_distance(event.touches))};
+		else gesture = null;
+	}, {passive: false, capture: true});
+	canvas.addEventListener("touchcancel", function(event) {
+		if (gesture) take_touch(event);
+		gesture = null;
+		minimapGesture = false;
+	}, {passive: false, capture: true});
+	["mousedown", "mousemove", "mouseup", "click", "dblclick", "contextmenu"].forEach(function(type) {
+		canvas.addEventListener(type, function(event) {
+			if (minimapGesture || Date.now() >= suppressMouseUntil) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
 		}, true);
 	});
 }
@@ -832,18 +1119,8 @@ function update_replay_playlist_controls() {
 	var controls = $('#playlist-controls');
 	if (!controls.length) return;
 	var isReplayVisible = !document.body.classList.contains('pregame-active') && typeof Module !== "undefined" && Module.canvas && Module.canvas.style.position === "absolute";
-	var canvasArea = document.getElementById('canvas-area');
-	var minimap = document.getElementById('canvas');
-	if (canvasArea && minimap) {
-		var areaRect = canvasArea.getBoundingClientRect();
-		var minimapLeft = 16;
-		var minimapWidth = 128;
-		if (typeof Module !== "undefined" && Module.canvas) {
-			var canvasRect = Module.canvas.getBoundingClientRect();
-			minimapLeft = Math.max(16, Math.round(canvasRect.left - areaRect.left));
-		}
-		controls.css('left', (minimapLeft + minimapWidth + 8) + 'px');
-	}
+	var playback = document.querySelector(".replay-control");
+	controls.css({left: "8px", bottom: (Math.ceil(playback.getBoundingClientRect().height) + 16) + "px"});
 	var hasPlaylist = replayPlaylist.length > 1 && replayPlaylistIndex >= 0 && isReplayVisible;
 	controls.css('display', hasPlaylist ? 'flex' : 'none');
 	if (!hasPlaylist) return;
@@ -1242,6 +1519,13 @@ function install_canvas_resize_watcher() {
 	}
 }
 
+function sync_minimap_inset() {
+	if (typeof _ui_set_minimap_bottom_inset !== "function") return;
+	var playback = document.querySelector(".replay-control");
+	var inset = exportRenderSize ? 0 : Math.ceil(playback.getBoundingClientRect().height);
+	_ui_set_minimap_bottom_inset(inset);
+}
+
 function resize_canvas(canvas) {
 
 	const canvasArea = document.getElementById('canvas-area');
@@ -1317,6 +1601,8 @@ function resize_canvas(canvas) {
 	});
 
     _ui_resize(scaledWidth, scaledHeight);
+	document.title = window.OPENBW_WINDOW_TITLE || "StarCraft Replay Viewer";
+	sync_minimap_inset();
 	if (currentCenter && typeof _ui_set_screen_center === "function") {
 		_ui_set_screen_center(currentCenter.x, currentCenter.y);
 	}
@@ -1474,17 +1760,6 @@ function position_viewport_alert() {
 	alert.style.top = baselineY + 'px';
 }
 
-function format_frame_time(frame) {
-	var sec_num = frame * 42 / 1000;
-	var hours = Math.floor(sec_num / 3600);
-	var minutes = Math.floor((sec_num - (hours * 3600)) / 60);
-	var seconds = Math.floor(sec_num - (hours * 3600) - (minutes * 60));
-	if (hours < 10) { hours = "0" + hours; }
-	if (minutes < 10) { minutes = "0" + minutes; }
-	if (seconds < 10) { seconds = "0" + seconds; }
-	return hours > 0 ? (hours + ':' + minutes + ':' + seconds) : (minutes + ':' + seconds);
-}
-
 function show_viewport_alert(text, durationMs) {
 	viewportAlertState.text = text;
 	viewportAlertState.hideAt = Date.now() + durationMs;
@@ -1510,12 +1785,7 @@ function update_viewport_alert(state) {
 		}
 		viewportAlertState.lastNuclearLaunchAlertCount = nuclearLaunchAlertCount;
 	}
-	if (state.isCatchingUp) {
-		var fastForwardText = '正在快进至 ' + format_frame_time(state.targetFrame);
-		alert.text(fastForwardText).addClass('is-visible');
-		position_viewport_alert();
-		return;
-	}
+	if (state.isCatchingUp) return;
 	if (viewportAlertState.pendingNuclearLaunch) {
 		viewportAlertState.pendingNuclearLaunch = false;
 		show_viewport_alert('侦测到核弹发射。', 4500);
@@ -1548,7 +1818,6 @@ function show_resource_consent(error) {
 function initialize_resource_consent() {
     var dialog = document.getElementById("resource-consent");
     var localInput = document.getElementById("local-game-mpqs");
-    document.getElementById("resource-source").textContent = C_MPQ_BASE_URL;
     document.getElementById("open-resource-consent").addEventListener("click", function() {
         if (!resourceMode) show_resource_consent();
     });
@@ -1584,24 +1853,49 @@ function initialize_resource_consent() {
         if (resourceMode || !dialog.open) return;
         resourceMode = "local";
         files = archives;
+        set_db_handle(function(event) {
+            db_handle = event.target.result;
+            store_mpq_in_db();
+        });
         hide_resource_prompt();
         dialog.close();
         show_loading_files_screen("正在读取本地游戏资源…");
         parse_mpq_files();
     });
-    document.getElementById("confirm-online-game-resources").addEventListener("click", function() {
+    var confirmDownload = document.getElementById("confirm-online-game-resources");
+    function use_cached_resources() {
+        if (!resourceMode) resourceMode = "cached";
+        hide_resource_prompt();
+        reset_loading_files_screen();
+        parse_mpq_files();
+    }
+
+    function read_cached_resources(onMissing) {
+        set_db_handle(function(event) {
+            db_handle = event.target.result;
+            load_mpq_from_db(use_cached_resources, onMissing);
+        }, onMissing);
+    }
+
+    confirmDownload.addEventListener("click", function() {
         if (resourceMode) return;
         resourceMode = "online";
         mpq_retry_attempt = 0;
         hide_resource_prompt();
         dialog.close();
-        set_db_handle(function(event) {
-            db_handle = event.target.result;
-            load_mpq_from_db();
-        });
+        if (db_handle) fetch_default_mpqs();
+        else read_cached_resources(fetch_default_mpqs);
     });
+
     reveal_pregame_homepage();
-    show_resource_consent();
+    if (ajax_object.replay_file) {
+        read_cached_resources(function() {
+            reset_pregame_dropzone();
+            show_resource_consent();
+        });
+    } else {
+        show_resource_consent();
+    }
 }
 
 function hide_resource_prompt() {
@@ -1617,30 +1911,19 @@ function resource_load_failed(message) {
     show_resource_consent(message);
 }
 
-function set_db_handle(success_callback) {
-
-	if (window.indexedDB) {
-		
-		var request = window.indexedDB.open("OpenBW_DB", 1);
-		
-		request.onerror = function(event) {
-			
-		  console.log("Could not open OpenBW_DB.");
-		  fetch_default_mpqs();
-		};
-		
-		request.onsuccess = success_callback;
-		
-		request.onupgradeneeded = function(event) {
-			
-			db_handle = event.target.result;
-			var objectStore = db_handle.createObjectStore("mpqs", { keyPath: "mpqkp" });
-			console.log("Database update/create done.");
-		};
-	} else {
-		console.log("indexedDB not supported.");
-		fetch_default_mpqs();
-	}
+function set_db_handle(success_callback, on_unavailable) {
+    if (!window.indexedDB) {
+        if (on_unavailable) on_unavailable();
+        return;
+    }
+    var request = window.indexedDB.open("OpenBW_DB", 1);
+    request.onerror = function() {
+        if (on_unavailable) on_unavailable();
+    };
+    request.onsuccess = success_callback;
+    request.onupgradeneeded = function(event) {
+        event.target.result.createObjectStore("mpqs", { keyPath: "mpqkp" });
+    };
 }
 
 function get_blob(store, key, file_index, callback) {
@@ -1670,7 +1953,7 @@ function store_blob(store, key, file) {
 	var obj = {mpqkp: key};
 	obj.blob = file;
 	
-	var request = store.add(obj);
+	var request = store.put(obj);
 	request.onerror = function(event) {
 		console.log("Could not store " + key + " to DB.");
 	};
@@ -1686,17 +1969,15 @@ function store_mpq_in_db() {
 		var transaction = db_handle.transaction(["mpqs"], "readwrite");
 		var store = transaction.objectStore("mpqs");
 		
-		for(var file_index = 0; file_index < 3; file_index++) {
-			
-			store.delete(C_MPQ_FILENAMES[file_index]);
-			store_blob(store, C_MPQ_FILENAMES[file_index], files[file_index]);
+		for (var file_index = 0; file_index < files.length; file_index++) {
+			if (files[file_index]) store_blob(store, C_MPQ_FILENAMES[file_index] || "terrain.mpq", files[file_index]);
 		}
 	} else {
 		console.log("Cannot store MPQs because DB handle is not available.");
 	}
 }
 
-function load_mpq_from_db() {
+function load_mpq_from_db(onReady, onMissing) {
 
 	var transaction = db_handle.transaction(["mpqs"]);
 	var objectStore = transaction.objectStore("mpqs");
@@ -1707,24 +1988,20 @@ function load_mpq_from_db() {
 	var completed = 0;
 	var callback = function(index, ok) {
 		++completed;
-		if (completed !== C_MPQ_FILENAMES.length) return;
+		if (completed !== C_MPQ_FILENAMES.length + 1) return;
 
-		if (has_all_files()) {
-			console.log("all files read.");
-			reset_loading_files_screen();
-			parse_mpq_files();
-		} else {
-			fetch_default_mpqs();
-		}
+		if (has_all_files()) onReady();
+		else onMissing();
 	}
 
 	for(var file_index = 0; file_index < 3; file_index++) {
 		
 		get_blob(objectStore, C_MPQ_FILENAMES[file_index], file_index, callback);
 	}
+	get_blob(objectStore, "terrain.mpq", 3, callback);
 }
 
-function fetch_default_mpqs() {
+async function fetch_default_mpqs() {
 	if (resourceMode !== "online" || is_fetching_default_mpqs || has_all_files()) return;
 	is_fetching_default_mpqs = true;
 	if (mpq_retry_timer) {
@@ -1732,52 +2009,40 @@ function fetch_default_mpqs() {
 		mpq_retry_timer = null;
 	}
 	mpq_retry_attempt += 1;
-	mpq_status_lines = ["正在下载游戏资源…", "第 " + mpq_retry_attempt + " 次下载"];
-	show_loading_files_screen(mpq_status_lines.join('\n'));
+	if (!mpqMirrorRanking && window.OPENBW_MPQ_MIRRORS?.length > 1) {
+		show_loading_files_screen("第一次需要下载游戏资源包，请耐心等待。");
+		await rank_mpq_mirrors();
+	}
+	var update = show_resource_download_progress(
+		mpq_retry_attempt > 1 ? "正在重新下载未完成的资源…" : "第一次需要下载游戏资源包，请耐心等待。",
+		[66184491, 23519727, 636958]
+	);
+	mpq_status_lines = [];
 
-	var loaded = 0;
-	var failed = false;
+	var requests = C_MPQ_PATHS.map(function(path, index) {
+		if (files[index]) {
+			update(index, files[index].size, files[index].size);
+			return Promise.resolve();
+		}
+		return download_mpq_from_mirrors(path, function(loaded, total) {
+			update(index, loaded, total);
+		}).then(function(blob) {
+			files[index] = new File([blob], C_MPQ_FILENAMES[index]);
+		}).catch(function(error) {
+			mpq_status_lines.push(C_MPQ_FILENAMES[index] + " " + error.message);
+		});
+	});
 
-	var on_complete = function() {
-		loaded += 1;
-		if (loaded !== C_MPQ_FILENAMES.length) return;
-
+	Promise.all(requests).then(function() {
 		is_fetching_default_mpqs = false;
-		if (failed || !has_all_files()) {
+		if (!has_all_files()) {
 			schedule_mpq_retry();
 			return;
 		}
-
 		store_mpq_in_db();
-		parse_mpq_files();
 		$('#select_replay_label').removeClass('disabled');
-		reset_loading_files_screen();
-	};
-
-	for (var i = 0; i < C_MPQ_FILENAMES.length; ++i) {
-		(function(index) {
-			var req = new XMLHttpRequest();
-            req.onload = function() {
-                if (req.status === 200 && req.response && req.response.byteLength) {
-                    files[index] = new File([req.response], C_MPQ_FILENAMES[index]);
-                    update_mpq_loading_status(C_MPQ_FILENAMES[index] + " 已下载。");
-                } else {
-                    failed = true;
-                    update_mpq_loading_status(C_MPQ_FILENAMES[index] + " 下载失败（HTTP " + req.status + "）。");
-                }
-                on_complete();
-            };
-            req.onerror = req.ontimeout = function() {
-                failed = true;
-                update_mpq_loading_status(C_MPQ_FILENAMES[index] + " 下载失败，请检查网络。");
-                on_complete();
-            };
-            req.timeout = 60000;
-			req.responseType = "arraybuffer";
-			req.open("GET", C_DEFAULT_MPQ_SOURCES[index], true);
-			req.send();
-		})(i);
-	}
+		parse_mpq_files();
+	});
 }
 
 /*****************************
@@ -1785,9 +2050,17 @@ function fetch_default_mpqs() {
  *****************************/
 
 function load_replay_url(url) {
+    try {
+        var address = new URL(url, document.baseURI);
+        if (!["http:", "https:"].includes(address.protocol)) throw new Error();
+        url = address.href;
+    } catch (error) {
+        show_loading_replay_screen("录像地址无效，请使用 HTTP(S) 或网站相对路径。");
+        return;
+    }
 	resume_viewer_main_loop();
 	currentReplaySourceUrl = url;
-	show_loading_replay_screen(url);
+	show_loading_replay_screen("正在读取录像文件…");
     
     var req = new XMLHttpRequest();
 	    req.onreadystatechange = function() {
@@ -1801,7 +2074,7 @@ function load_replay_url(url) {
 	        	if (embeddedReplayConfig.enabled) {
 	        		abort_embedded_replay_load();
 	        	}
-			set_pregame_dropzone_status("正在加载录像", "获取 " + url + ": " + req.statusText);
+			set_pregame_dropzone_status("录像读取失败", req.status ? "HTTP " + req.status : "请检查网络和录像服务器的跨域访问设置。");
 	        }
 	    }
     req.responseType = "arraybuffer";
@@ -1857,8 +2130,7 @@ function start_replay(buffer, length) {
 	else clear_embedded_advance_timer();
 	reset_pregame_dropzone();
 	reset_playback_state_monitor();
-	$('#zoom-buttons').css('display', 'grid');
-	$('#viewport-export').css('display', 'grid');
+	$('#replay-map-tools').prop('hidden', false);
 	$('#rv-rc-next-embedded-wrap').css('display', embeddedReplayConfig.enabled ? 'flex' : 'none');
 	$('.widget_replay_viewer_widget').css({
 		'position': 'absolute',
@@ -1890,6 +2162,7 @@ function start_replay(buffer, length) {
     Module.print("calling main");
 	    if (!main_has_been_called) {
 	    	Module.callMain();
+			document.title = window.OPENBW_WINDOW_TITLE || "StarCraft Replay Viewer";
 	    	main_has_been_called = true;
 			if (typeof apply_audio_settings_to_runtime === "function") {
 				apply_audio_settings_to_runtime();
@@ -1911,6 +2184,8 @@ function start_replay(buffer, length) {
 		}
 	    
 	    if (!_load_replay(buffer, length)) throw new Error(Module.replayError);
+		document.body.classList.add("replay-hud-active");
+		sync_minimap_inset();
 		pendingRequestedReplayFrame = requestedReplayFrame !== null && currentReplaySourceUrl
 			? requestedReplayFrame
 			: null;
@@ -1966,22 +2241,9 @@ function on_read_all_done() {
         replayPlaylist = [];
         replayPlaylistIndex = -1;
         update_replay_playlist_controls();
-        var inputs = {}
-        var optstr = document.location.search.substr(1);
-        if (optstr) {
-                var s = optstr.split("&");
-                for (var i = 0; i != s.length; ++i) {
-                        var str = s[i];
-                        var t = str.split("=");
-                        if (t[0] && t[1]) {
-                                inputs[decodeURIComponent(t[0])] = decodeURIComponent(t[1]);
-                        }
-                }
-        }
         if (ajax_object.desktop_replay_path != null) {
                 load_desktop_replay_path(ajax_object.desktop_replay_path);
-        } else if (inputs.url) {
-        	load_replay_url(inputs.url);
+
         } else if (ajax_object.replay_file != null) {
         	load_replay_url(ajax_object.replay_file);
         } else if (embeddedReplayConfig.enabled) {

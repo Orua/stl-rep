@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).ProviderPath
 $engine = (Resolve-Path -LiteralPath $EngineSource).ProviderPath
 $zlib = (Resolve-Path -LiteralPath $ZlibSource).ProviderPath
-foreach ($patchName in @('classic-replay-map-triggers.patch', 'remastered-replay-map-triggers.patch')) {
+foreach ($patchName in @('classic-replay-map-triggers.patch', 'remastered-replay-map-triggers.patch', 'classic-replay-drone-recovery.patch')) {
     $patch = Join-Path $project "build/patches/$patchName"
     & git -C $engine apply --reverse --check $patch
     if ($LASTEXITCODE -ne 0) {

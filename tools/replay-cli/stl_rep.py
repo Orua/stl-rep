@@ -98,9 +98,16 @@ def simulate_replay(path, args):
             return {"status": "failed", "engine_type": "remastered", "stage": "load_game_data",
                     "error": f"缺少重制版地形资源：{args.terrain}"}
         engine_args.append(args.terrain)
+    if args.mode == "simulate" and args.classic_version != "auto":
+        if modern:
+            return {"status": "unsupported", "engine_type": "remastered", "stage": "replay_format",
+                    "error": "经典补丁选项仅适用于经典版 REP"}
+        engine_args.append("--classic-version=" + args.classic_version)
     if args.mode == "simulate" and args.units:
         engine_args.append("--units")
-    result = invoke(binary, engine_args, args.timeout, "engine")
+    auto_classic = not modern and getattr(args, "classic_version", "auto") == "auto"
+    timeout = args.timeout or (180 if auto_classic else 60)
+    result = invoke(binary, engine_args, timeout, "engine")
     result.setdefault("engine_type", "remastered" if modern else "classic")
     return result
 
@@ -108,7 +115,7 @@ def simulate_replay(path, args):
 def run_replay(path, args):
     result = {"path": str(path)}
     if args.mode in {"info", "check"}:
-        parsed = invoke(args.parser_binary, ["info", path], args.timeout, "parse")
+        parsed = invoke(args.parser_binary, ["info", path], args.timeout or 60, "parse")
         parsed.setdefault("status", "ok")
         result["parser"] = parsed
     if args.mode in {"simulate", "check"}:
@@ -200,7 +207,7 @@ def single(args):
     if not args.path.is_file() or args.path.suffix.lower() != ".rep":
         raise ValueError(f"找不到 REP 文件：{args.path}")
     mode = "commands" if args.mode == "build-order" else args.mode
-    result = invoke(args.parser_binary, [mode, args.path], args.timeout, "parse", structured=False)
+    result = invoke(args.parser_binary, [mode, args.path], args.timeout or 60, "parse", structured=False)
     if result["status"] != "ok":
         json_line(result, sys.stderr)
         return 1
@@ -247,7 +254,7 @@ def main():
     for mode, description in descriptions.items():
         command = sub.add_parser(mode, help=description, description=description)
         command.add_argument("--bin-dir", type=Path, default=BIN_DIR, help="本地工具可执行文件目录")
-        command.add_argument("--timeout", type=positive_int, default=60, help="每个子进程超时秒数")
+        command.add_argument("--timeout", type=positive_int, help="每个子进程超时秒数，经典版自动模拟默认 180，其他默认 60")
         if mode in {"info", "simulate", "check"}:
             command.add_argument("paths", type=Path, nargs="+", help="REP 文件或递归扫描的目录")
             command.add_argument("--output", type=Path, help="另存 JSONL（须为新文件）")
@@ -260,6 +267,7 @@ def main():
             if mode == "simulate":
                 command.add_argument("--frame", type=int, help="停在指定帧，输出该帧的玩家状态")
                 command.add_argument("--units", action="store_true", help="同时输出参与玩家的单位快照")
+                command.add_argument("--classic-version", default="auto", help="按经典补丁规则复验，如 1.12b，默认自动匹配")
         else:
             command.add_argument("path", type=Path, help="REP 文件")
             if mode == "extract-map":

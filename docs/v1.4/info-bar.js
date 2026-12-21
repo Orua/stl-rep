@@ -21,7 +21,7 @@ function load_volume_settings() {
 
 const defaultAudioCategorySettings = {
 	combat: { enabled: true, level: 1 },
-	acknowledgements: { enabled: true, level: 1 },
+	acknowledgements: { enabled: false, level: 0 },
 	music: { enabled: true, level: 0.25 }
 };
 
@@ -33,10 +33,10 @@ function load_audio_category_settings() {
 				enabled: saved.combat && typeof saved.combat.enabled !== 'undefined' ? !!saved.combat.enabled : true,
 				level: sanitize_unit_interval(saved.combat && saved.combat.level, 1)
 			},
-			acknowledgements: {
-				enabled: saved.acknowledgements && typeof saved.acknowledgements.enabled !== 'undefined' ? !!saved.acknowledgements.enabled : true,
-				level: sanitize_unit_interval(saved.acknowledgements && saved.acknowledgements.level, 1)
-			},
+			acknowledgements: saved.unitVoiceSettingsVersion === 1 ? {
+				enabled: !!saved.acknowledgements?.enabled,
+				level: sanitize_unit_interval(saved.acknowledgements?.level, 0)
+			} : {...defaultAudioCategorySettings.acknowledgements},
 			music: {
 				enabled: saved.music && typeof saved.music.enabled !== 'undefined' ? !!saved.music.enabled : true,
 				level: sanitize_unit_interval(saved.music && saved.music.level, 0.25)
@@ -66,8 +66,6 @@ let settingsModalTab = localStorage.settingsModalTab === 'audio' ? 'audio' : 'vi
 let exportState = null;
 let exportDownloadUrl = null;
 let scrubPreviewFrame = null;
-let isDraggingVolumeSlider = false;
-let isSyncingOverallVolumeSlider = false;
 let activeAudioSliderKey = null;
 let audioSliderReleaseTimer = null;
 let audioSliderInputSeen = {};
@@ -170,12 +168,8 @@ function remember_slider_pointer_position(event) {
 
 function release_interrupted_slider_drag() {
 	var gameSlider = $('#game-slider');
-	var volumeSlider = $('#volume-slider');
-	var foundationDragging =
-		gameSlider.data('dragging') ||
-		volumeSlider.data('dragging') ||
-		$('#game-slider-handle').hasClass('is-dragging') ||
-		$('#volume-slider-handle').hasClass('is-dragging');
+	var foundationDragging = gameSlider.data('dragging') ||
+		$('#game-slider-handle').hasClass('is-dragging');
 
 	if (foundationDragging) {
 		var syntheticMouseUp = $.Event('mouseup', {
@@ -190,19 +184,14 @@ function release_interrupted_slider_drag() {
 	}
 
 	gameSlider.data('dragging', false);
-	volumeSlider.data('dragging', false);
-	$('#game-slider-handle, #volume-slider-handle').removeClass('is-dragging');
-	$('#game-slider .slider-fill, #volume-slider .slider-fill').removeClass('is-dragging');
+	$('#game-slider-handle').removeClass('is-dragging');
+	$('#game-slider .slider-fill').removeClass('is-dragging');
 
 	if (isDown || isClicked) {
 		isDown = false;
 		isClicked = false;
 		scrubPreviewFrame = null;
 		update_timer(_replay_get_value(2));
-	}
-	if (isDraggingVolumeSlider) {
-		isDraggingVolumeSlider = false;
-		hide_volume_slider();
 	}
 }
 
@@ -232,11 +221,10 @@ function persist_volume_settings() {
 }
 
 function persist_audio_category_settings() {
-	localStorage.setItem('audioCategorySettings', JSON.stringify(audioCategorySettings));
+	localStorage.setItem('audioCategorySettings', JSON.stringify({...audioCategorySettings, unitVoiceSettingsVersion: 1}));
 }
 
 function sync_audio_controls_ui(skipAudioSliderKey) {
-	update_overall_volume_slider_ui();
 	populate_audio_settings_form(skipAudioSliderKey);
 }
 
@@ -300,54 +288,6 @@ function apply_audio_settings_to_runtime() {
 	} else if (typeof sync_music_playback_state === "function") {
 		sync_music_playback_state();
 	}
-}
-
-function update_sound_button_state() {
-	$('#rv-rc-sound').toggleClass('rv-rc-sound', !volumeSettings.muted);
-	$('#rv-rc-sound').toggleClass('rv-rc-muted', volumeSettings.muted);
-}
-
-function read_vertical_slider_height(element, fallbackValue) {
-	if (!element) return fallbackValue;
-	var computedHeight = parseFloat(window.getComputedStyle(element).height);
-	if (isFinite(computedHeight) && computedHeight > 0) return computedHeight;
-	var rectHeight = element.getBoundingClientRect().height;
-	if (isFinite(rectHeight) && rectHeight > 0) return rectHeight;
-	return fallbackValue;
-}
-
-function sync_overall_volume_slider_geometry() {
-	var sliderElement = document.getElementById('volume-slider');
-	var handleElement = document.getElementById('volume-slider-handle');
-	if (!sliderElement || !handleElement) return;
-	var fillElement = sliderElement.querySelector('[data-slider-fill]');
-	var level = sanitize_unit_interval(volumeSettings.level, 0.5);
-	var percent = Math.round(level * 100);
-	var rootFontSize = parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
-	var sliderHeight = read_vertical_slider_height(sliderElement, 120);
-	var handleHeight = read_vertical_slider_height(handleElement, rootFontSize * 1.4);
-	var maxTravel = Math.max(0, sliderHeight - handleHeight);
-	var topPercent = sliderHeight > 0 ? (maxTravel * level / sliderHeight) * 100 : 0;
-	handleElement.style.top = topPercent.toFixed(2) + '%';
-	handleElement.setAttribute('aria-valuenow', percent);
-	if (fillElement) {
-		fillElement.style.height = percent + '%';
-	}
-}
-
-function update_overall_volume_slider_ui() {
-	var percent = Math.round(sanitize_unit_interval(volumeSettings.level, 0.5) * 100);
-	var volumeOutput = $('#volumeOutput');
-	if (String(volumeOutput.val()) !== String(percent)) {
-		volumeOutput.val(percent);
-	}
-	isSyncingOverallVolumeSlider = true;
-	try {
-		sync_overall_volume_slider_geometry();
-	} finally {
-		isSyncingOverallVolumeSlider = false;
-	}
-	update_sound_button_state();
 }
 
 function current_replay_player_names() {
@@ -580,12 +520,14 @@ function populate_audio_settings_form(skipAudioSliderKey) {
 }
 
 function set_settings_modal_tab(tab) {
-	settingsModalTab = tab === 'audio' ? 'audio' : 'video';
-	persist_settings_modal_tab();
-	$('#settings-tab-audio').toggleClass('is-active', settingsModalTab === 'audio');
-	$('#settings-tab-video').toggleClass('is-active', settingsModalTab === 'video');
-	$('[data-settings-panel]').removeClass('is-active').attr('hidden', true);
-	$('[data-settings-panel="' + settingsModalTab + '"]').addClass('is-active').removeAttr('hidden');
+	settingsModalTab = tab === 'audio' || tab === 'about' ? tab : 'video';
+	if (settingsModalTab !== 'about') persist_settings_modal_tab();
+	if (settingsModalTab === 'about') update_replay_version_note('replay-version-note');
+	$('#settings-tab-audio').toggleClass('is-active', settingsModalTab === 'audio').attr('aria-pressed', String(settingsModalTab === 'audio'));
+	$('#settings-tab-video').toggleClass('is-active', settingsModalTab === 'video').attr('aria-pressed', String(settingsModalTab === 'video'));
+	$('#settings-tab-about').toggleClass('is-active', settingsModalTab === 'about').attr('aria-current', settingsModalTab === 'about' ? 'page' : 'false');
+	$('#export_settings [data-settings-panel]').attr('hidden', true);
+	$('#export_settings [data-settings-panel="' + settingsModalTab + '"]').removeAttr('hidden');
 }
 
 function set_audio_setting_enabled(key, enabled) {
@@ -858,12 +800,13 @@ jQuery(document).ready( function($) {
 		return true;
 	});
 	
-	$('#game-slider-handle').mousedown(function(){
+	$('#game-slider-handle').on('mousedown touchstart', function(){
 	    remember_slider_pointer_position(arguments[0]);
 	    if (typeof resume_viewer_main_loop === "function") {
 	    	resume_viewer_main_loop();
 	    }
 	    isDown = true;
+	    update_timer(_replay_get_value(2));
 	});
 	$('#game-slider').click(function(){
 	    remember_slider_pointer_position(arguments[0]);
@@ -876,18 +819,12 @@ jQuery(document).ready( function($) {
 		remember_slider_pointer_position(event);
 	});
 
-	$(document).mouseup(function(){
+	$(document).on('mouseup touchend touchcancel', function(){
 	    if(isDown){
 	        isDown = false;
 	        scrubPreviewFrame = null;
 	        update_timer(_replay_get_value(2));
 	    }
-		if (isDraggingVolumeSlider) {
-			isDraggingVolumeSlider = false;
-			if (!$('.volume:hover').length) {
-				hide_volume_slider();
-			}
-		}
 	}); 
 	$(window).on('blur.info-bar-slider-drag', function() {
 		release_interrupted_slider_drag();
@@ -947,11 +884,6 @@ jQuery(document).ready( function($) {
 		toggle_pause();
 	});
 	
-	$('#rv-rc-sound').on('click', function() {
-		
-		toggle_sound();
-	});
-
 	$('#rv-rc-observer').on('click', function() {
 		toggle_observer();
 	});
@@ -979,16 +911,13 @@ jQuery(document).ready( function($) {
 			start_video_export();
 		}
 	});
-	$('#rv-rc-copy-link').on('click', function() {
-		copy_replay_link_for_current_frame();
-	});
 	$('#rv-rc-open-replay').on('click', function() {
 		open_replay_picker();
 	});
 	$('#rv-rc-download-replay').on('click', function() {
 		ReplayDownload.downloadCurrent();
 	});
-	$('#rv-rc-export-settings').on('click', function() {
+	$('#rv-rc-export-settings, #pregame-settings').on('click', function() {
 		open_export_settings_modal();
 	});
 	$('#export-settings-reset').on('click', function() {
@@ -1002,6 +931,11 @@ jQuery(document).ready( function($) {
 	});
 	$('#settings-tab-video').on('click', function() {
 		set_settings_modal_tab('video');
+	});
+	$('#settings-tab-about').on('click', function(event) {
+		event.preventDefault();
+		set_settings_modal_tab('about');
+		document.getElementById('about-stl-rep').focus();
 	});
 	$('#export-width, #export-height, #export-fps, #export-bitrate').on('input change', function() {
 		save_export_settings_from_form();
@@ -1053,52 +987,16 @@ jQuery(document).ready( function($) {
 		
 		play_slower();
 	});
+	$('#rv-rc-speed').on('click', function() {
+		if (!main_has_been_called) return;
+		_replay_set_value(0, 1);
+		update_speed(_replay_get_value(0));
+	});
 	
-	$('#rv-rc-sound').mouseenter(function() {
-		show_volume_slider();
-	});
-	$('.volume').mouseleave(function() {
-		if (!isDraggingVolumeSlider) {
-	    	hide_volume_slider();
-		}
-	});
-	$('#volume-slider, #volume-slider-handle').on('mousedown', function() {
-		remember_slider_pointer_position(arguments[0]);
-		isDraggingVolumeSlider = true;
-		show_volume_slider();
-	});
+	populate_audio_settings_form();
+	populate_export_settings_form();
+	apply_audio_settings_to_runtime();
 
-	let volumeInitialized = false;
-	$('#volume-slider').on('moved.zf.slider', function() {
-		if (!volumeInitialized || isSyncingOverallVolumeSlider) return;
-
-		var previousMuted = volumeSettings.muted;
-		var nextLevel = document.getElementById("volumeOutput").value / 100;
-		var nextMuted = previousMuted;
-		if (nextLevel === 0) {
-			nextMuted = true;
-		} else if (isDraggingVolumeSlider) {
-			nextMuted = false;
-		}
-		if (Math.abs(nextLevel - volumeSettings.level) < 0.0001 && nextMuted === volumeSettings.muted) {
-			return;
-		}
-		apply_overall_volume_state(nextLevel, nextMuted);
-	});
-
-  // Perform initial volume setup
-  // We do this with a setTimeout because the Foundation slider seems to be borked - it doesn't correctly set the handle position and
-  // resets it if we do this too early
-  $('#volumeOutput').val(Math.round(volumeSettings.level * 100));
-  update_sound_button_state();
-  populate_audio_settings_form();
-  populate_export_settings_form();
-  setTimeout(() => {
-  	sync_audio_controls_ui();
-  	apply_audio_settings_to_runtime();
-  	volumeInitialized = true;
-  }, 1000);
-	
 	function drag_start(event) {
 	    var style = window.getComputedStyle(event.target, null);
 	    event.dataTransfer.setData("text/plain", event.target.id + ',' +
@@ -1117,7 +1015,6 @@ jQuery(document).ready( function($) {
 	document.getElementById('graphs_tab').addEventListener('dragstart',drag_start,false);
 document.getElementById("canvas").addEventListener('drop', drop, false);
 update_army_tab([]);
-hide_volume_slider();
 update_observer_button();
 update_fow_button();
 update_force_red_blue_button();
@@ -1173,7 +1070,6 @@ function apply_infobar_layout() {
 	var container = document.querySelector('.infobar-container');
 	var infobar = document.getElementById('infobar');
 	var infoDock = document.getElementById('info-dock');
-	var replayControl = document.querySelector('.replay-control');
 	if (!container || !infobar) return;
 	var hideOrder = ['hide-apm', 'hide-gas', 'hide-minerals', 'hide-army', 'hide-race', 'hide-workers', 'hide-supply'];
 	var rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -1236,12 +1132,16 @@ function apply_infobar_layout() {
 	for (var i = 0; i < classes.length; ++i) {
 		container.classList.remove(classes[i]);
 	}
+	if (window.matchMedia("(max-width: 39.9375em)").matches) {
+		container.classList.add('hide-info-dock');
+		refresh_infobar_names();
+		return;
+	}
 
 	var availableWidth = container.clientWidth;
 	var minimumInfobarWidth = 500;
 	var dockWidth = infoDock ? Math.ceil(infoDock.getBoundingClientRect().width || 760) : 760;
-	var replayControlWidth = replayControl ? Math.ceil(replayControl.getBoundingClientRect().width || 224) : 224;
-	if (availableWidth - dockWidth - replayControlWidth < minimumInfobarWidth) {
+	if (availableWidth - dockWidth < minimumInfobarWidth) {
 		container.classList.add('hide-info-dock');
 	}
 
@@ -1432,16 +1332,6 @@ function apply_persisted_viewer_toggle_settings() {
 	}
 }
 
-function show_volume_slider() {
-	$('#volume-slider-wrapper').css("display", "block");
-	sync_overall_volume_slider_geometry();
-	requestAnimationFrame(sync_overall_volume_slider_geometry);
-}
-
-function hide_volume_slider() {
-	$('#volume-slider-wrapper').css("display", "none");
-}
-
 function update_zoom_buttons() {
 	$('#zoom-in').toggleClass('zoom-active', zoomLevel > 0);
 	$('#zoom-out').toggleClass('zoom-active', zoomLevel < 0);
@@ -1461,14 +1351,6 @@ function update_force_red_blue_button() {
 		return;
 	}
 	$('#rv-rc-force-colors').toggleClass('is-enabled', _force_red_blue_colors_get_value() !== 0);
-}
-
-function update_permalink_button(state) {
-	if (!state && typeof get_viewer_runtime_state === "function") {
-		state = get_viewer_runtime_state();
-	}
-	var enabled = !!(state && state.hasReplay && state.canCopyReplayLink);
-	$('#rv-rc-copy-link').toggle(enabled);
 }
 
 function request_static_repaint_if_needed() {
@@ -1535,35 +1417,6 @@ function toggle_player_vision(playerIndex) {
 	var nextValue = _fog_of_war_player_get_value(player) === 0 ? 1 : 0;
 	_fog_of_war_player_set_value(player, nextValue);
 	update_player_vision_buttons();
-}
-
-async function copy_replay_link_for_current_frame() {
-	if (!main_has_been_called || typeof _replay_get_value !== "function" || !currentReplaySourceUrl) return;
-	var url = new URL(window.location.href);
-	url.searchParams.set('rep', currentReplaySourceUrl);
-	url.searchParams.set('frame', String(Math.max(0, Math.round(_replay_get_value(2)))));
-	var text = url.toString();
-	var copied = false;
-	try {
-		if (navigator.clipboard && navigator.clipboard.writeText) {
-			await navigator.clipboard.writeText(text);
-			copied = true;
-		}
-	} catch (error) {}
-	if (!copied) {
-		var textarea = document.createElement('textarea');
-		textarea.value = text;
-		textarea.setAttribute('readonly', '');
-		textarea.style.position = 'absolute';
-		textarea.style.left = '-9999px';
-		document.body.appendChild(textarea);
-		textarea.select();
-		copied = document.execCommand('copy');
-		document.body.removeChild(textarea);
-	}
-	if (copied && typeof show_viewport_alert === "function") {
-		show_viewport_alert('已复制链接', 5000);
-	}
 }
 
 function toggle_sound() {
@@ -1773,7 +1626,10 @@ function ensure_paused() {
 }
 
 function update_speed(speed) {
-	document.getElementById("rv-rc-speed").innerHTML = "倍速 " + Number(speed).toFixed(2) + "x";
+	var label = Number(Number(speed).toFixed(2)) + "×";
+	var button = document.getElementById("rv-rc-speed");
+	button.textContent = label;
+	button.setAttribute("aria-label", "播放倍速 " + label + "，恢复正常速度");
 }
 
 function update_play_pause_button(state) {
@@ -2032,29 +1888,26 @@ function update_production_tab(incomplete_units, upgrades, researches) {
     }
 }
 
+function format_replay_time(frame) {
+	var seconds = Number.isFinite(frame) ? Math.max(0, Math.floor(frame * 42 / 1000)) : 0;
+	var hours = Math.floor(seconds / 3600);
+	var minutes = Math.floor(seconds / 60) % 60;
+	var shortTime = String(minutes).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+	return hours ? String(hours).padStart(2, "0") + ":" + shortTime : shortTime;
+}
+
 function update_timer(frame) {
 	var displayFrame = scrubPreviewFrame !== null ? scrubPreviewFrame : frame;
-	if (!Number.isFinite(displayFrame)) displayFrame = 0;
-	var sec_num = displayFrame  * 42 / 1000;
-	var hours   = Math.floor(sec_num / 3600);
-    var minutes = Math.floor((sec_num - (hours * 3600)) / 60);
-    var seconds = Math.floor(sec_num - (hours * 3600) - (minutes * 60));
-
-    if (hours   < 10) {hours   = "0"+hours;}
-    if (minutes < 10) {minutes = "0"+minutes;}
-    if (seconds < 10) {seconds = "0"+seconds;}
-    
-    var time = minutes+':'+seconds;
-    if (hours > 0) {
-    	time = hours + ':' + time;
-    }
-	var timerElement = document.getElementById("rv-rc-timer");
-	timerElement.innerHTML = "时间 " + time;
-	timerElement.title = "第 " + displayFrame + " 帧";
-	timerElement.classList.toggle("scrub-preview", scrubPreviewFrame !== null);
-	
+	var displayTime = format_replay_time(displayFrame);
+	var timer = document.getElementById("rv-rc-timer");
+	timer.textContent = format_replay_time(frame);
+	timer.title = "第 " + frame + " 帧";
+	var handle = document.getElementById("game-slider-handle");
+	handle.dataset.scrubTime = isDown ? displayTime : "";
+	handle.setAttribute("aria-valuetext", displayTime);
+	document.getElementById("replay-total-time").textContent = format_replay_time(_replay_get_value(4));
 	$("#goto-frame-value").val(displayFrame);
-	$("#goto-time-value").val(time);
+	$("#goto-time-value").val(displayTime);
 }
 
 var isDown = false;

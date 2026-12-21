@@ -1,36 +1,3 @@
---- a/engines/classic/actions.h
-+++ b/engines/classic/actions.h
-@@ -994,6 +994,8 @@
- 		return true;
- 	}
- 
-+	virtual void on_missing_replay_selection(uint32_t id, bool wide) {}
-+
- 	template<typename reader_T>
- 	bool read_action_select(int owner, reader_T&& r) {
- 		size_t n = r.template get<uint8_t>();
-@@ -1001,7 +1003,9 @@
- 		static_vector<unit_t*, 12> units;
- 		for (size_t i = 0; i != n; ++i) {
- 			auto uid = unit_id(r.template get<uint16_t>());
--			units.push_back(get_unit(uid));
-+			auto* unit = get_unit(uid);
-+			if (!unit && uid.index()) on_missing_replay_selection(uid.raw_value, false);
-+			units.push_back(unit);
- 		}
- 		return action_select(owner, units);
- 	}
-@@ -1013,7 +1017,9 @@
- 		static_vector<unit_t*, 12> units;
- 		for (size_t i = 0; i != n; ++i) {
- 			auto uid = unit_id(r.template get<uint16_t>());
--			units.push_back(get_unit(uid));
-+			auto* unit = get_unit(uid);
-+			if (!unit && uid.index()) on_missing_replay_selection(uid.raw_value, false);
-+			units.push_back(unit);
- 		}
- 		return action_shift_select(owner, units);
- 	}
 --- a/engines/remastered/actions.h
 +++ b/engines/remastered/actions.h
 @@ -994,6 +994,8 @@
@@ -66,7 +33,7 @@
  	}
 --- a/ui/ui.h
 +++ b/ui/ui.h
-@@ -889,6 +889,34 @@
+@@ -889,6 +889,37 @@
  		load_data_file(images_tbl.data, "arr/images.tbl");
  
  		load_all_image_data(load_data_file);
@@ -91,6 +58,9 @@
 +	}
 +
 +	void on_missing_replay_selection(uint32_t id, bool wide) override {
++#ifndef OPENBW_REMASTERED_RUNTIME
++		if (selection_was_in_transit(id)) return;
++#endif
 +		if (replay_warning_frame >= 0) return;
 +		for (const auto& death : recent_replay_deaths) {
 +			const int elapsed = st.current_frame - death.frame;
@@ -112,7 +82,60 @@
  		playback_clock_initialized = false;
  		playback_step_accumulator = std::chrono::duration<double>::zero();
  		auto_observer_enabled = true;
-@@ -392,7 +394,19 @@
+@@ -356,7 +358,52 @@
+ 		update_observer_camera_v3(std::chrono::steady_clock::now());
+ 	}
+ 
++#if defined(EMSCRIPTEN) && !defined(OPENBW_REMASTERED_RUNTIME)
++	int recovery_target = 0;
++	bool resume_after_review = false;
++	bool skip_review = false;
++
++	void review_tick() {
++		const auto deadline = clock.now() + std::chrono::milliseconds(9);
++		bool resolved = false;
++		if (skip_review) ui.review.reset();
++		while (ui.review && clock.now() < deadline) {
++			resolved = ui.advance_profile_review(16);
++		}
++		if (ui.review) {
++			if (ui.review->trial) {
++				EM_ASM({
++					Module.onProfileReview($0, $1, $2);
++				}, ui.review->index, ui.review->trial->st.current_frame, int(ui.review->testing_probe));
++			}
++			return;
++		}
++		playback_clock_initialized = false;
++		playback_step_accumulator = std::chrono::duration<double>::zero();
++		if (resolved) {
++			// All cached positions and APM data refer to the rejected history.
++			saved_states.clear();
++			ui.apm = {};
++			ui.recent_replay_deaths.clear();
++			ui.replay_warning_frame = -1;
++			ui.replay_frame = recovery_target;
++			ui.is_paused = !resume_after_review;
++			reset_observer_runtime_state();
++			ui.request_redraw();
++		}
++		EM_ASM({
++			Module.onProfileReviewEnd($0);
++		}, ui.replay_warning_frame);
++	}
++#endif
++
+ 	void update() {
++#if defined(EMSCRIPTEN) && !defined(OPENBW_REMASTERED_RUNTIME)
++		if (ui.review) {
++			review_tick();
++			return;
++		}
++#endif
+ 		auto now = clock.now();
+ 		const auto max_main_loop_work_time = std::chrono::duration_cast<std::chrono::high_resolution_clock::duration>(
+ 			std::chrono::duration<double>(1.0 / 144.0));
+@@ -392,7 +439,30 @@
  					trim_saved_states();
  				}
  			}
@@ -120,8 +143,19 @@
  			ui.replay_functions::next_frame();
 +#ifdef EMSCRIPTEN
 +			if (!already_warned && ui.replay_warning_frame >= 0) {
++#ifndef OPENBW_REMASTERED_RUNTIME
++				recovery_target = std::max(ui.replay_frame, ui.st.current_frame);
++				resume_after_review = !ui.is_paused;
++				skip_review = false;
++#endif
 +				ui.is_paused = true;
 +				ui.replay_frame = ui.st.current_frame;
++#ifndef OPENBW_REMASTERED_RUNTIME
++				if (ui.begin_profile_review()) {
++					EM_ASM({ Module.onProfileReview(-1, 0); });
++					return;
++				}
++#endif
 +				EM_ASM({
 +					if (typeof Module.onReplayOperationWarning === "function") {
 +						Module.onReplayOperationWarning($0);
@@ -132,7 +166,7 @@
  			for (auto& v : ui.apm) v.update(ui.st.current_frame);
  		};
  
-@@ -410,6 +424,7 @@
+@@ -410,6 +480,7 @@
  					}
  					auto& v = i->second;
  					if (ui.st.current_frame > ui.replay_frame || v->st.current_frame > ui.st.current_frame) {
@@ -140,7 +174,7 @@
  						ui.st = copy_state(v->st);
  						ui.action_st = copy_state(v->action_st, v->st, ui.st);
  						ui.apm = v->apm;
-@@ -444,7 +459,7 @@
+@@ -444,7 +515,7 @@
  					playback_step_accumulator += std::chrono::duration_cast<std::chrono::duration<double>>(elapsed);
  					for (size_t i = 0; playback_step_accumulator >= replay_frame_interval && i != 128; ++i) {
  						++fps_counter;
@@ -149,3 +183,29 @@
  						else break;
  						playback_step_accumulator -= replay_frame_interval;
  						if (i % 4 == 3 && clock.now() - now >= max_main_loop_work_time) break;
+@@ -720,6 +791,12 @@
+ 		return m->ui.first_unresolved_frame;
+ 	case 10:
+ 		return m->ui.matched_profiles;
++	case 11:
++		return m->ui.verified_recovery ? 1 : 0;
++	case 12:
++		return m->ui.review ? 1 : 0;
++	case 13:
++		return (m->ui.selected_classic_rules & bwgame::probe_range) ? 1 : 0;
+ #endif
+ 	default:
+ 		return 0;
+@@ -727,6 +804,12 @@
+ }
+ 
+ extern "C" void replay_set_value(int index, double value) {
++#if defined(EMSCRIPTEN) && !defined(OPENBW_REMASTERED_RUNTIME)
++	if (m->ui.review) {
++		if (index == 12) m->skip_review = true;
++		return;
++	}
++#endif
+ 	switch (index) {
+ 	case 0:
+ 		m->ui.game_speed.raw_value = (int)(value * 256.0);

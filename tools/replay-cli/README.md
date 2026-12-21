@@ -30,6 +30,46 @@ python $cli check 'D:/Replays' --data $data --terrain $terrain --sample 100 --se
 
 批量结果为 UTF-8 JSON Lines，标准错误输出汇总，`parsed` 统计成功读出的录像数，`finished` 统计到达最后一帧的录像数。报告包含 `status`、所用引擎、错误阶段、出错帧（若已进入模拟）及两个工具各自的结果。出现失败、差异或格式不支持时返回退出码 1，参数或文件路径有误时返回 2。录像帧按 42 毫秒换算，`duration_ms` 表示录像全长，`time_ms` 表示当前模拟位置。
 
+经典虫族回放遇到工蜂建造受阻、取消普通建筑或首次钻地时，会从同一检查点试播，通常向后检查 8192 帧。默认规则至少出现 20 条异常选兵且分布在至少 6 帧，才会比较旧规则。若首次钻地的观察区间已到终局，至少 6 帧异常且同时出现多选归属错误，也会比较旧规则。只有候选在观察区间内消除了无法解释的选兵和多选归属错误，播放器才会采用该候选。区间之外仍有失步的可能。
+
+- 采用旧工蜂动作时，JSON 中的 `drone_recovery` 为 `legacy_lift`，`selections_in_transit` 记录已核对的在途引用数。
+- 钻地动画开始时释放碰撞的录像会返回 `burrow_collision`，值为 `animation_start`。
+- 旧工蜂动作单独试播未通过且期间遇到隐式集结命令时，播放器还会尝试 1.12 以前的集结规则。仅在此前未应用右键集结时尝试。选中时 `rally_point` 的值为 `explicit_only`，明确下达的集结命令照常生效。
+
+网页构建在这三份补丁后再应用小地图、操作警告和音频补丁。
+
+在五帧指令周期中，模拟器对有证据的在途选兵最多回看 24 帧。采样会记录仍存活的单位、所属玩家和可见性，同时核对实际销毁时刻。已验证条目计入 `selections_in_transit`。经典网页和 CLI 使用同一规则。
+
+1.5.30 对长局增加一项分段判断。已经选定旧工蜂规则、仅余钻地规则待判时，若默认走法在 3,000 帧内累计至少 20 条异常选兵、分布在至少 6 帧，且同时出现多选归属错误，则比较旧钻地规则。只有在该规则下首个选兵矛盾推迟超过 3,000 帧、此前没有多选归属错误或在途豁免，且前瞻窗口尚未覆盖终局时，才接受这次局部恢复。后续异常仍按实际发生帧报告。
+
+## 经典补丁匹配 · 1.5.34
+
+命令行额外核对阵亡与移除时间不同的选兵记录。若发令周期符合五帧节奏、单位阵亡已超过 12 帧但移除未超过 12 帧，先查 24 帧前的存活快照。编号及所属玩家必须一致，单选其他玩家的单位还须当时可见。符合条件的引用记入 `engine.classic_version.buffered_selections` 和 `engine.selections_in_transit`，未通过的引用仍按原规则计数。每条明细保留操作帧、采样帧、发令者、单位编号、选择数量、阵亡和移除帧。采样帧是指令窗口边界，REP 不能给出玩家按下鼠标的精确帧。该统计不改变模拟、告警条件或网页播放。
+
+自动模式在出现冲突后，可对各组规则分别试算探机制动前判距。只在已经进入建造距离、刹车后又滑出范围时产生差异。仍检查停稳、建造位置及可用资源。通过整场复核的这一变体会在 `engine.classic_version` 中输出 `"probe_range": "before_braking"`。可在手动版本后追加 `+probe` 单独复现，例如 `--classic-version 1.12b+probe`。不加后缀的手动模式保持原行为。这个选项无法确定原始补丁的精确版本。
+
+五帧发令的录像中，刚被移除的单位仍可能被已发出的选兵指令引用。即使没有其他规则差异，也能为此触发一次完整核对。原有选兵记录、单位编号、存活及可见性检查仍生效。若后续存在其他未解释的操作，原告警保留。
+
+`simulate` 默认自动匹配。需要复核某版行为时，指定 `--classic-version 1.12b`，可同时使用 `--units` 和 `--frame`。只接受 1.08 到 1.16.1 的已列入补丁，重制版走原有引擎。
+
+```powershell
+python $cli simulate $rep --data $data --classic-version 1.12b --units
+```
+
+| 规则组 | 工蜂建造终检失败 | 钻地解除碰撞 | 生产建筑右键集结 |
+|---|---|---|---|
+| 1.08–1.10 | 起飞并追加待命 | 动画开始 | 仅显式指令 |
+| 1.11–1.11b | 起飞插入队首 | 动画开始 | 仅显式指令 |
+| 1.12–1.14 | 起飞插入队首 | 动画开始 | 支持 |
+| 1.15.x | 起飞插入队首 | 动画结束 | 支持 |
+| 1.16.x | 直接恢复碰撞 | 动画结束 | 支持 |
+
+自动模式在建造失败、取消普通建筑、钻地或生产建筑右键集结首次生效时检查后续选兵。局部比较要求默认模拟出现持续矛盾或终局强冲突。首次冲突贴近区间末尾且存在多选归属错误时，可延长到首次冲突后 3000 帧，仍使用原来的判断门槛。多组候选同样吻合时，暂缓决定存在分歧的次要规则。若已经出现追加编队指令，则这次比较排除 1.12 以前的规则组。同一次观察中未触及差异的版本共用一次试播。局部试播不会改写已生效的动作。
+
+自动模式首次出现选兵告警或多选归属冲突时，还可从第 0 帧独立复核其他可能影响结果的规则组。每局至多启动一次。只有完整读取指令、到达终帧且没有未解释的选兵或归属错误，才会重置统计并从头按通过的规则重新模拟。没有通过的候选时保留原结果。手动指定版本不触发复核。经典版自动模拟默认超时 180 秒，手动版本、重制版和解析进程仍为 60 秒。长局可用 `--timeout 240` 留出额外时间。
+
+`engine.classic_version` 中的 `date_hint` 来自录像头的上海日期，`profile` 为采用的规则组，`candidates` 列出试播吻合的组。`status` 取值有 `default`（证据不足时保留默认规则）、`matched_window`（当前观察段通过）、`verified_recovery`（切换规则后通过整场操作核对）、`partial`（仍有后续矛盾）、`manual`（指定版本）。`missing_commands` 和 `wrong_owner_commands` 分别统计已播放部分未解释的选兵与多选归属错误。`first_warning_frame` 是已触发的第一条选兵告警，`unresolved_frame` 可以来自前瞻。外层 `completed` 只表示模拟到终帧。该分组只覆盖表中核实的差异，版本号无法从经典 REP 唯一读出。
+
 ## 重新编译
 
 安装 Go 1.26 和带 x64 C++ 工具的 Visual Studio。准备一份解压的 zlib 源码（已验证 1.3.1）。在新建的单独目录获取与本项目网页兼容的 Dan Gant OpenBW 源码，再应用仓库的经典版和重制版录像补丁。
@@ -40,6 +80,7 @@ git clone --no-checkout https://github.com/dgant/openbw.git $engine
 git -C $engine switch --detach 6285a936c386c883504094769b5cb68f03f4c9f6
 git -C $engine apply (Resolve-Path 'build/patches/classic-replay-map-triggers.patch').Path
 git -C $engine apply (Resolve-Path 'build/patches/remastered-replay-map-triggers.patch').Path
+git -C $engine apply (Resolve-Path 'build/patches/classic-replay-drone-recovery.patch').Path
 & 'tools/replay-cli/build.ps1' -EngineSource $engine -ZlibSource 'D:/Sources/zlib-1.3.1'
 ```
 

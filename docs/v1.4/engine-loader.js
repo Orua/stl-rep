@@ -1,6 +1,7 @@
 var activeReplayEngine = null;
 var replayEngineReady;
 var replayLoadQueue = Promise.resolve();
+var classicReplayHasWarning = false;
 var remasteredTerrainPromise;
 var remasteredFactoryPromise;
 
@@ -20,10 +21,12 @@ function initialize_replay_engine(format, factory) {
             canvas: canvas,
             print: console.log,
             printErr: console.error,
-            setWindowTitle: function() { document.title = window.OPENBW_WINDOW_TITLE || "STL 星际争霸录像播放器"; },
+            setWindowTitle: function() { document.title = window.OPENBW_WINDOW_TITLE || "StarCraft Replay Viewer"; },
             locateFile: function(name) {
-                return "v1.4/" + (format === "remastered" ? "remastered/" : "") + name + "?ver=1.5.24";
+                return "v1.4/" + (format === "remastered" ? "remastered/" : "") + name + (format === "remastered" ? "?ver=1.5.34" : "?ver=1.5.34");
             },
+            onProfileReview: show_profile_review,
+            onProfileReviewEnd: finish_profile_review,
             onReplayOperationWarning: show_replay_operation_warning,
             onAbort: function(reason) { reject(new Error(String(reason))); },
             onRuntimeInitialized: function() {
@@ -44,13 +47,43 @@ function get_remastered_factory() {
     if (!remasteredFactoryPromise) {
         remasteredFactoryPromise = new Promise(function(resolve, reject) {
             var script = document.createElement("script");
-            script.src = "v1.4/remastered/openbw.js?ver=1.5.24";
+            script.src = "v1.4/remastered/openbw.js?ver=1.5.34";
             script.onload = function() { resolve(createRemasteredReplayEngine); };
             script.onerror = function() { reject(new Error("无法加载重制版录像引擎")); };
             document.head.appendChild(script);
         }).catch(function(error) { remasteredFactoryPromise = null; throw error; });
     }
     return remasteredFactoryPromise;
+}
+
+// Cached classic resources do not imply permission to download Remastered terrain.
+function confirm_terrain_download() {
+    return new Promise(function(resolve, reject) {
+        var dialog = document.getElementById("resource-consent");
+        var button = document.getElementById("confirm-online-game-resources");
+        var localButton = document.getElementById("select-local-game-resources");
+        var description = document.getElementById("resource-consent-description");
+        var original = description.textContent;
+        var confirmed = false;
+
+        function confirm() {
+            confirmed = true;
+            resourceMode = "online";
+            dialog.close();
+        }
+
+        dialog.addEventListener("close", function() {
+            button.removeEventListener("click", confirm);
+            localButton.hidden = false;
+            description.textContent = original;
+            if (confirmed) resolve();
+            else reject(new Error("已取消下载重制版地形资源。"));
+        }, {once: true});
+        button.addEventListener("click", confirm);
+        localButton.hidden = true;
+        description.textContent = "播放这场重制版录像还需要下载 terrain.mpq 地形资源。";
+        show_resource_consent();
+    });
 }
 
 async function prepare_replay_engine(bytes) {
@@ -60,14 +93,19 @@ async function prepare_replay_engine(bytes) {
     var factory = createClassicReplayEngine;
     if (format === "remastered") {
         factory = await get_remastered_factory();
+        if (!files[3] && resourceMode === "cached") {
+            await confirm_terrain_download();
+        }
         if (!files[3] && resourceMode !== "online") {
             throw new Error("缺少重制版录像用的 terrain.mpq。请刷新页面并在确认弹窗中选择在线加载，或连同本地游戏资源一起导入。");
         }
         if (!files[3] && !remasteredTerrainPromise) {
-            remasteredTerrainPromise = fetch(C_MPQ_BASE_URL + "/remastered/terrain.mpq")
-                .then(function(response) {
-                    if (!response.ok) throw new Error("无法加载重制版地形资源。HTTP " + response.status);
-                    return response.blob();
+            var updateTerrain = show_resource_download_progress("首次播放重制版录像需要下载地形资源，请耐心等待。", [18313348]);
+            remasteredTerrainPromise = download_mpq_from_mirrors("remastered/terrain.mpq", function(loaded, total) {
+                updateTerrain(0, loaded, total);
+            }).then(function(blob) {
+                    if (db_handle) store_blob(db_handle.transaction(["mpqs"], "readwrite").objectStore("mpqs"), "terrain.mpq", blob);
+                    return blob;
                 }).catch(function(error) { remasteredTerrainPromise = null; throw error; });
         }
         if (!files[3]) files[3] = await remasteredTerrainPromise;
@@ -89,6 +127,8 @@ function load_replay_bytes(bytes) {
     replayLoadQueue = replayLoadQueue.then(async function() {
         await prepare_replay_engine(bytes);
         var buffer = allocate_replay_buffer(bytes);
+        reviewDialog.close();
+        classicReplayHasWarning = false;
         try { start_replay(buffer, bytes.length); }
         finally { _free(buffer); }
     }).catch(function(error) {
@@ -97,11 +137,57 @@ function load_replay_bytes(bytes) {
     return replayLoadQueue;
 }
 
+function update_replay_version_note(id) {
+    var note = document.getElementById(id);
+    note.hidden = true;
+    note.textContent = "";
+    if (!main_has_been_called || activeReplayEngine !== "classic") return;
+
+    var hint = _replay_get_value(7);
+    var profile = _replay_get_value(8);
+    var candidates = _replay_get_value(10);
+    var parts = [profile ? "匹配规则 " + UTF8ToString(profile) : "经典版默认规则"];
+    if (profile && (classicReplayHasWarning || _replay_get_value(9) >= 0)) parts.push("部分匹配");
+    else if (profile && _replay_get_value(11)) parts.push("已通过整场操作核对");
+    if (profile && _replay_get_value(13)) parts.push("探机制动前判距");
+    if (hint) parts.push("按日期推测 " + UTF8ToString(hint));
+    if (candidates & (candidates - 1)) parts.push("多组规则吻合");
+    note.textContent = parts.join(" · ");
+    note.hidden = false;
+}
+
+var reviewDialog = document.getElementById("replay-profile-review");
+var reviewProgress = document.getElementById("review-progress");
+var reviewProfiles = ["1.08–1.10", "1.11–1.11b", "1.12–1.14", "1.15.x", "1.16.x"];
+
+function show_profile_review(index, frame, probe) {
+    hold_viewer_main_loop_awake(3000);
+    resume_viewer_main_loop();
+    var text = index < 0 ? "正在准备…" : reviewProfiles[index] + (probe ? " · 探机制动前判距" : " 规则") + " · 已核对 " +
+        Math.floor(100 * frame / Math.max(1, _replay_get_value(4))) + "%";
+    if (reviewProgress.textContent !== text) reviewProgress.textContent = text;
+    if (!reviewDialog.open) reviewDialog.showModal();
+}
+
+function finish_profile_review(frame) {
+    reviewDialog.close();
+    if (frame >= 0) show_replay_operation_warning(frame);
+}
+
+function skip_profile_review(event) {
+    event.preventDefault();
+    if (reviewDialog.open) _replay_set_value(12, 1);
+}
+reviewDialog.addEventListener("cancel", skip_profile_review);
+document.getElementById("skip-profile-review").addEventListener("click", skip_profile_review);
+
 function show_replay_operation_warning(frame) {
     var dialog = document.getElementById("replay-operation-warning");
     if (dialog.open) return;
     document.getElementById("replay-operation-warning-time").textContent =
         "异常时间 " + format_replay_time(frame);
+    classicReplayHasWarning = true;
+    update_replay_version_note("warning-version-note");
     dialog.returnValue = "exit";
     dialog.showModal();
 }
@@ -116,6 +202,7 @@ document.getElementById("replay-operation-warning").addEventListener("close", fu
 });
 
 function handle_replay_error(message) {
+    reviewDialog.close();
     if (main_has_been_called) {
         Module.set_volume(0);
         Module.disposeReplayEngine();

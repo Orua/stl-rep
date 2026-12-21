@@ -1,0 +1,78 @@
+diff --git a/scripts/build_web_replay_viewer.sh b/scripts/build_web_replay_viewer.sh
+index 8141b37..8dcbd7f 100755
+--- a/scripts/build_web_replay_viewer.sh
++++ b/scripts/build_web_replay_viewer.sh
+@@ -43,7 +43,7 @@ em++ -std=c++14 \
+   -s MODULARIZE=1 -s EXPORT_NAME="${factory}" \
+   --post-js "${ROOT_DIR}/scripts/replay-runtime-lifecycle.js" \
+   -s EXTRA_EXPORTED_RUNTIME_METHODS="['callMain','UTF8ToString']" \
+-  -s EXPORTED_FUNCTIONS="['_main','_ui_resize','_ui_can_resize','_ui_set_minimap_reference_size','_ui_get_screen_pos','_ui_set_screen_center','_ui_set_screen_center_manual','_ui_get_present_count','_ui_force_static_redraw','_replay_get_value','_replay_set_value','_observer_get_value','_observer_get_mode','_observer_set_mode','_observer_set_value','_fog_of_war_get_value','_fog_of_war_vision_get_value','_fog_of_war_set_value','_fog_of_war_player_get_value','_fog_of_war_player_set_value','_force_red_blue_colors_get_value','_force_red_blue_colors_set_value','_player_get_value','_load_replay']" \
++  -s EXPORTED_FUNCTIONS="['_main','_ui_resize','_ui_can_resize','_ui_set_minimap_reference_size','_ui_set_minimap_bottom_inset','_ui_get_minimap_rect','_ui_get_screen_pos','_ui_set_screen_center','_ui_set_screen_center_manual','_ui_get_present_count','_ui_force_static_redraw','_replay_get_value','_replay_set_value','_observer_get_value','_observer_get_mode','_observer_set_mode','_observer_set_value','_fog_of_war_get_value','_fog_of_war_vision_get_value','_fog_of_war_set_value','_fog_of_war_player_get_value','_fog_of_war_player_set_value','_force_red_blue_colors_get_value','_force_red_blue_colors_set_value','_player_get_value','_load_replay']" \
+   -o openbw.js \
+   openbw/ui/sdl2.cpp openbw/ui/gfxtest.cpp dlmalloc/malloc.c
+   popd >/dev/null
+diff --git a/scripts/replay-runtime-lifecycle.js b/scripts/replay-runtime-lifecycle.js
+index 049750b..a170093 100644
+--- a/scripts/replay-runtime-lifecycle.js
++++ b/scripts/replay-runtime-lifecycle.js
+@@ -1,5 +1,6 @@
+ Module.disposeReplayEngine = function() {
+-  Browser.mainLoop.pause();
++  if (typeof MainLoop !== 'undefined') MainLoop.pause();
++  else if (typeof Browser !== 'undefined' && Browser.mainLoop) Browser.mainLoop.pause();
+   if (typeof JSEvents !== 'undefined') JSEvents.removeAllEventListeners();
+   if (typeof SDL !== 'undefined' && SDL.quit) SDL.quit();
+ };
+diff --git a/ui/gfxtest.cpp b/ui/gfxtest.cpp
+index 0577511..333c0b1 100644
+--- a/ui/gfxtest.cpp
++++ b/ui/gfxtest.cpp
+@@ -643,6 +643,24 @@ extern "C" void ui_set_minimap_reference_size(int width, int height) {
+ 	m->ui.set_minimap_reference_size(width, height);
+ }
+ 
++extern "C" void ui_set_minimap_bottom_inset(int inset) {
++	if (!m) return;
++	m->ui.minimap_bottom_inset = std::max(0, inset);
++	m->ui.request_redraw();
++}
++
++extern "C" int ui_get_minimap_rect(int field) {
++	if (!m) return 0;
++	auto area = m->ui.get_minimap_area();
++	switch (field) {
++	case 0: return area.from.x;
++	case 1: return area.from.y;
++	case 2: return area.to.x;
++	case 3: return area.to.y;
++	default: return 0;
++	}
++}
++
+ extern "C" double ui_get_screen_pos(int axis) {
+ 	if (!m) return 0.0;
+ 	if (axis == 1) return (double)m->ui.screen_pos.y;
+diff --git a/ui/ui.h b/ui/ui.h
+index 6fc1206..19a125d 100644
+--- a/ui/ui.h
++++ b/ui/ui.h
+@@ -579,6 +579,7 @@ struct ui_functions: ui_util_functions {
+ 	size_t screen_height;
+ 	size_t minimap_reference_width = 0;
+ 	size_t minimap_reference_height = 0;
++	int minimap_bottom_inset = 0;
+ 
+ 	game_player player;
+ 	replay_state current_replay_state;
+@@ -1547,8 +1548,9 @@ struct ui_functions: ui_util_functions {
+ 		minimap_width = std::max<size_t>(1, minimap_width * screen_width / std::max<size_t>(reference_width, 1));
+ 		minimap_height = std::max<size_t>(1, minimap_height * screen_height / std::max<size_t>(reference_height, 1));
+ 		if (screen_width < minimap_width || screen_height < minimap_height) return {};
+-		int map_screen_x = 4;
+-		int map_screen_y = screen_height - 4 - minimap_height;
++		int map_screen_x = std::max(0, int(screen_width - minimap_width) - 4);
++		int display_inset = minimap_bottom_inset * int(screen_height) / int(std::max<size_t>(reference_height, 1));
++		int map_screen_y = std::max(0, int(screen_height - minimap_height) - 4 - display_inset);
+ 		rect area;
+ 		area.from = {map_screen_x, map_screen_y};
+ 		area.to = area.from + xy{(int)minimap_width, (int)minimap_height};

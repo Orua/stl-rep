@@ -522,40 +522,49 @@ var tempI64;
 // end include: runtime_debug.js
 // === Body ===
 var ASM_CONSTS = {
-  179816: $0 => {
+  180744: $0 => {
     js_fatal_error($0);
   },
-  179838: $0 => {
+  180766: $0 => {
     js_fatal_error($0);
   },
-  179860: $0 => {
+  180788: $0 => {
     Module.replayError = UTF8ToString($0);
   },
-  179901: () => {
+  180829: () => {
     js_pre_main_loop();
   },
-  179923: $0 => {
+  180851: $0 => {
     handle_replay_error(UTF8ToString($0));
   },
-  179964: () => {
+  180892: () => {
     js_post_main_loop();
   },
-  179987: ($0, $1, $2) => {
+  180915: ($0, $1, $2) => {
     js_download_file($0, $1, $2);
   },
-  180019: ($0, $1, $2) => {
+  180947: ($0, $1, $2) => {
     js_download_file($0, $1, $2);
   },
-  180051: $0 => {
+  180979: ($0, $1, $2) => {
+    Module.onProfileReview($0, $1, $2);
+  },
+  181019: $0 => {
+    Module.onProfileReviewEnd($0);
+  },
+  181054: () => {
+    Module.onProfileReview(-1, 0);
+  },
+  181089: $0 => {
     if (typeof Module.onReplayOperationWarning === "function") {
       Module.onReplayOperationWarning($0);
     }
   },
-  180155: $0 => js_file_size($0),
-  180182: ($0, $1, $2, $3) => {
+  181193: $0 => js_file_size($0),
+  181220: ($0, $1, $2, $3) => {
     js_read_data($0, $1, $2, $3);
   },
-  180214: $0 => {
+  181252: $0 => {
     var str = UTF8ToString($0) + "\n\n" + "Abort/Retry/Ignore/AlwaysIgnore? [ariA] :";
     var reply = window.prompt(str, "i");
     if (reply === null) {
@@ -563,7 +572,7 @@ var ASM_CONSTS = {
     }
     return allocate(intArrayFromString(reply), "i8", ALLOC_NORMAL);
   },
-  180439: () => {
+  181477: () => {
     if (typeof (AudioContext) !== "undefined") {
       return true;
     } else if (typeof (webkitAudioContext) !== "undefined") {
@@ -571,7 +580,7 @@ var ASM_CONSTS = {
     }
     return false;
   },
-  180586: () => {
+  181624: () => {
     if ((typeof (navigator.mediaDevices) !== "undefined") && (typeof (navigator.mediaDevices.getUserMedia) !== "undefined")) {
       return true;
     } else if (typeof (navigator.webkitGetUserMedia) !== "undefined") {
@@ -579,7 +588,7 @@ var ASM_CONSTS = {
     }
     return false;
   },
-  180820: $0 => {
+  181858: $0 => {
     if (typeof (Module["SDL2"]) === "undefined") {
       Module["SDL2"] = {};
     }
@@ -603,11 +612,11 @@ var ASM_CONSTS = {
     }
     return SDL2.audioContext === undefined ? -1 : 0;
   },
-  181372: () => {
+  182410: () => {
     var SDL2 = Module["SDL2"];
     return SDL2.audioContext.sampleRate;
   },
-  181440: ($0, $1, $2, $3) => {
+  182478: ($0, $1, $2, $3) => {
     var SDL2 = Module["SDL2"];
     var have_microphone = function(stream) {
       if (SDL2.capture.silenceTimer !== undefined) {
@@ -649,7 +658,7 @@ var ASM_CONSTS = {
       }, have_microphone, no_microphone);
     }
   },
-  183133: ($0, $1, $2, $3) => {
+  184171: ($0, $1, $2, $3) => {
     var SDL2 = Module["SDL2"];
     SDL2.audio.scriptProcessorNode = SDL2.audioContext["createScriptProcessor"]($1, 0, $0);
     SDL2.audio.scriptProcessorNode["onaudioprocess"] = function(e) {
@@ -681,7 +690,7 @@ var ASM_CONSTS = {
       SDL2.audio.silenceTimer = setInterval(silence_callback, ($1 / SDL2.audioContext.sampleRate) * 1e3);
     }
   },
-  184308: ($0, $1) => {
+  185346: ($0, $1) => {
     var SDL2 = Module["SDL2"];
     var numChannels = SDL2.capture.currentCaptureBuffer.numberOfChannels;
     for (var c = 0; c < numChannels; ++c) {
@@ -700,7 +709,7 @@ var ASM_CONSTS = {
       }
     }
   },
-  184913: ($0, $1) => {
+  185951: ($0, $1) => {
     var SDL2 = Module["SDL2"];
     var buf = $0 >>> 2;
     var numChannels = SDL2.audio.currentOutputBuffer["numberOfChannels"];
@@ -714,7 +723,7 @@ var ASM_CONSTS = {
       }
     }
   },
-  185402: $0 => {
+  186440: $0 => {
     var SDL2 = Module["SDL2"];
     if ($0) {
       if (SDL2.capture.silenceTimer !== undefined) {
@@ -748,7 +757,7 @@ var ASM_CONSTS = {
       SDL2.audioContext = undefined;
     }
   },
-  186408: ($0, $1, $2) => {
+  187446: ($0, $1, $2) => {
     var w = $0;
     var h = $1;
     var pixels = $2;
@@ -819,7 +828,7 @@ var ASM_CONSTS = {
     }
     SDL2.ctx.putImageData(SDL2.image, 0, 0);
   },
-  187876: ($0, $1, $2, $3, $4) => {
+  188914: ($0, $1, $2, $3, $4) => {
     var w = $0;
     var h = $1;
     var hot_x = $2;
@@ -856,18 +865,18 @@ var ASM_CONSTS = {
     stringToUTF8(url, urlBuf, url.length + 1);
     return urlBuf;
   },
-  188864: $0 => {
+  189902: $0 => {
     if (Module["canvas"]) {
       Module["canvas"].style["cursor"] = UTF8ToString($0);
     }
   },
-  188947: () => {
+  189985: () => {
     if (Module["canvas"]) {
       Module["canvas"].style["cursor"] = "none";
     }
   },
-  189016: () => window.innerWidth,
-  189046: () => window.innerHeight
+  190054: () => window.innerWidth,
+  190084: () => window.innerHeight
 };
 
 function openbw_audio_init_js() {
@@ -10213,15 +10222,15 @@ for (/**@suppress{duplicate}*/ var i = 0; i <= 288; ++i) {
 }
 
 var wasmImports = {
-  /** @export */ r: ___cxa_begin_catch,
-  /** @export */ w: ___cxa_end_catch,
+  /** @export */ p: ___cxa_begin_catch,
+  /** @export */ s: ___cxa_end_catch,
   /** @export */ a: ___cxa_find_matching_catch_2,
   /** @export */ i: ___cxa_find_matching_catch_3,
-  /** @export */ ka: ___cxa_rethrow,
+  /** @export */ la: ___cxa_rethrow,
   /** @export */ q: ___cxa_throw,
   /** @export */ ub: ___cxa_uncaught_exceptions,
   /** @export */ e: ___resumeException,
-  /** @export */ qa: ___syscall_fcntl64,
+  /** @export */ ra: ___syscall_fcntl64,
   /** @export */ Db: ___syscall_fstat64,
   /** @export */ Fb: ___syscall_ioctl,
   /** @export */ Ab: ___syscall_lstat64,
@@ -10231,17 +10240,17 @@ var wasmImports = {
   /** @export */ Jb: __abort_js,
   /** @export */ qb: __embind_register_bigint,
   /** @export */ cb: __embind_register_bool,
-  /** @export */ L: __embind_register_class,
+  /** @export */ M: __embind_register_class,
   /** @export */ ib: __embind_register_class_constructor,
-  /** @export */ s: __embind_register_class_function,
-  /** @export */ I: __embind_register_class_property,
+  /** @export */ u: __embind_register_class_function,
+  /** @export */ J: __embind_register_class_property,
   /** @export */ ab: __embind_register_emval,
-  /** @export */ ja: __embind_register_float,
-  /** @export */ u: __embind_register_function,
-  /** @export */ y: __embind_register_integer,
-  /** @export */ p: __embind_register_memory_view,
+  /** @export */ ka: __embind_register_float,
+  /** @export */ w: __embind_register_function,
+  /** @export */ z: __embind_register_integer,
+  /** @export */ r: __embind_register_memory_view,
   /** @export */ bb: __embind_register_std_string,
-  /** @export */ R: __embind_register_std_wstring,
+  /** @export */ S: __embind_register_std_wstring,
   /** @export */ db: __embind_register_void,
   /** @export */ Ib: __emscripten_memcpy_js,
   /** @export */ vb: __emscripten_throw_longjmp,
@@ -10250,7 +10259,7 @@ var wasmImports = {
   /** @export */ gb: __emval_new_cstring,
   /** @export */ hb: __emval_new_object,
   /** @export */ fb: __emval_set_property,
-  /** @export */ U: __emval_take_value,
+  /** @export */ V: __emval_take_value,
   /** @export */ xb: __tzset_js,
   /** @export */ nb: _clock_time_get,
   /** @export */ Sa: _eglBindAPI,
@@ -10260,7 +10269,7 @@ var wasmImports = {
   /** @export */ Ka: _eglDestroyContext,
   /** @export */ Ma: _eglDestroySurface,
   /** @export */ Wa: _eglGetConfigAttrib,
-  /** @export */ ca: _eglGetDisplay,
+  /** @export */ da: _eglGetDisplay,
   /** @export */ Ia: _eglGetError,
   /** @export */ Ta: _eglInitialize,
   /** @export */ Na: _eglMakeCurrent,
@@ -10270,18 +10279,18 @@ var wasmImports = {
   /** @export */ Ua: _eglTerminate,
   /** @export */ Ra: _eglWaitGL,
   /** @export */ Qa: _eglWaitNative,
-  /** @export */ v: _emscripten_asm_const_int,
-  /** @export */ t: _emscripten_asm_const_int_sync_on_main_thread,
-  /** @export */ ha: _emscripten_asm_const_ptr_sync_on_main_thread,
+  /** @export */ t: _emscripten_asm_const_int,
+  /** @export */ v: _emscripten_asm_const_int_sync_on_main_thread,
+  /** @export */ ia: _emscripten_asm_const_ptr_sync_on_main_thread,
   /** @export */ Za: _emscripten_cancel_main_loop,
   /** @export */ Hb: _emscripten_date_now,
   /** @export */ Qe: _emscripten_exit_fullscreen,
   /** @export */ Fa: _emscripten_exit_pointerlock,
   /** @export */ Ya: _emscripten_force_exit,
-  /** @export */ E: _emscripten_get_device_pixel_ratio,
+  /** @export */ F: _emscripten_get_device_pixel_ratio,
   /** @export */ A: _emscripten_get_element_css_size,
-  /** @export */ fa: _emscripten_get_gamepad_status,
-  /** @export */ na: _emscripten_get_now,
+  /** @export */ ga: _emscripten_get_gamepad_status,
+  /** @export */ oa: _emscripten_get_now,
   /** @export */ Xa: _emscripten_get_num_gamepads,
   /** @export */ $a: _emscripten_get_preloaded_image_data_from_FILE,
   /** @export */ Ga: _emscripten_get_screen_size,
@@ -10449,28 +10458,28 @@ var wasmImports = {
   /** @export */ we: _emscripten_glVertexAttribDivisorANGLE,
   /** @export */ Ob: _emscripten_glVertexAttribPointer,
   /** @export */ Nb: _emscripten_glViewport,
-  /** @export */ Q: _emscripten_has_asyncify,
+  /** @export */ R: _emscripten_has_asyncify,
   /** @export */ Re: _emscripten_request_fullscreen_strategy,
-  /** @export */ ba: _emscripten_request_pointerlock,
+  /** @export */ ca: _emscripten_request_pointerlock,
   /** @export */ wb: _emscripten_resize_heap,
-  /** @export */ ga: _emscripten_sample_gamepad_data,
+  /** @export */ ha: _emscripten_sample_gamepad_data,
   /** @export */ sa: _emscripten_set_beforeunload_callback_on_thread,
-  /** @export */ V: _emscripten_set_blur_callback_on_thread,
-  /** @export */ D: _emscripten_set_canvas_element_size,
-  /** @export */ N: _emscripten_set_element_css_size,
-  /** @export */ W: _emscripten_set_focus_callback_on_thread,
+  /** @export */ W: _emscripten_set_blur_callback_on_thread,
+  /** @export */ E: _emscripten_set_canvas_element_size,
+  /** @export */ O: _emscripten_set_element_css_size,
+  /** @export */ X: _emscripten_set_focus_callback_on_thread,
   /** @export */ va: _emscripten_set_fullscreenchange_callback_on_thread,
-  /** @export */ ea: _emscripten_set_gamepadconnected_callback_on_thread,
-  /** @export */ da: _emscripten_set_gamepaddisconnected_callback_on_thread,
+  /** @export */ fa: _emscripten_set_gamepadconnected_callback_on_thread,
+  /** @export */ ea: _emscripten_set_gamepaddisconnected_callback_on_thread,
   /** @export */ ya: _emscripten_set_keydown_callback_on_thread,
   /** @export */ wa: _emscripten_set_keypress_callback_on_thread,
   /** @export */ xa: _emscripten_set_keyup_callback_on_thread,
   /** @export */ bc: _emscripten_set_main_loop_arg,
-  /** @export */ $: _emscripten_set_mousedown_callback_on_thread,
-  /** @export */ Z: _emscripten_set_mouseenter_callback_on_thread,
-  /** @export */ Y: _emscripten_set_mouseleave_callback_on_thread,
-  /** @export */ aa: _emscripten_set_mousemove_callback_on_thread,
-  /** @export */ _: _emscripten_set_mouseup_callback_on_thread,
+  /** @export */ aa: _emscripten_set_mousedown_callback_on_thread,
+  /** @export */ _: _emscripten_set_mouseenter_callback_on_thread,
+  /** @export */ Z: _emscripten_set_mouseleave_callback_on_thread,
+  /** @export */ ba: _emscripten_set_mousemove_callback_on_thread,
+  /** @export */ $: _emscripten_set_mouseup_callback_on_thread,
   /** @export */ za: _emscripten_set_pointerlockchange_callback_on_thread,
   /** @export */ ua: _emscripten_set_resize_callback_on_thread,
   /** @export */ Aa: _emscripten_set_touchcancel_callback_on_thread,
@@ -10478,32 +10487,32 @@ var wasmImports = {
   /** @export */ Ba: _emscripten_set_touchmove_callback_on_thread,
   /** @export */ Da: _emscripten_set_touchstart_callback_on_thread,
   /** @export */ ta: _emscripten_set_visibilitychange_callback_on_thread,
-  /** @export */ X: _emscripten_set_wheel_callback_on_thread,
+  /** @export */ Y: _emscripten_set_wheel_callback_on_thread,
   /** @export */ Se: _emscripten_set_window_title,
-  /** @export */ P: _emscripten_sleep,
+  /** @export */ Q: _emscripten_sleep,
   /** @export */ yb: _environ_get,
   /** @export */ zb: _environ_sizes_get,
   /** @export */ Wd: _exit,
-  /** @export */ oa: _fd_close,
+  /** @export */ pa: _fd_close,
   /** @export */ Eb: _fd_read,
   /** @export */ mb: _fd_seek,
-  /** @export */ pa: _fd_write,
-  /** @export */ H: invoke_dii,
-  /** @export */ la: invoke_diii,
-  /** @export */ ma: invoke_fiii,
+  /** @export */ qa: _fd_write,
+  /** @export */ I: invoke_dii,
+  /** @export */ ma: invoke_diii,
+  /** @export */ na: invoke_fiii,
   /** @export */ o: invoke_i,
   /** @export */ b: invoke_ii,
-  /** @export */ G: invoke_iid,
+  /** @export */ H: invoke_iid,
   /** @export */ f: invoke_iii,
   /** @export */ h: invoke_iiii,
   /** @export */ k: invoke_iiiii,
   /** @export */ tb: invoke_iiiiid,
-  /** @export */ F: invoke_iiiiii,
+  /** @export */ G: invoke_iiiiii,
   /** @export */ n: invoke_iiiiiii,
-  /** @export */ S: invoke_iiiiiiii,
+  /** @export */ T: invoke_iiiiiiii,
   /** @export */ _a: invoke_iiiiiiiii,
-  /** @export */ ia: invoke_iiiiiiiiii,
-  /** @export */ K: invoke_iiiiiiiiiiii,
+  /** @export */ ja: invoke_iiiiiiiiii,
+  /** @export */ L: invoke_iiiiiiiiiiii,
   /** @export */ kb: invoke_iiiiij,
   /** @export */ rb: invoke_iiijiiiii,
   /** @export */ sb: invoke_iij,
@@ -10516,19 +10525,19 @@ var wasmImports = {
   /** @export */ c: invoke_vii,
   /** @export */ g: invoke_viii,
   /** @export */ m: invoke_viiii,
-  /** @export */ z: invoke_viiiii,
+  /** @export */ y: invoke_viiiii,
   /** @export */ l: invoke_viiiiii,
   /** @export */ x: invoke_viiiiiii,
-  /** @export */ T: invoke_viiiiiiii,
+  /** @export */ U: invoke_viiiiiiii,
   /** @export */ C: invoke_viiiiiiiiii,
-  /** @export */ J: invoke_viiiiiiiiiiiiiii,
-  /** @export */ ra: _llvm_eh_typeid_for,
+  /** @export */ K: invoke_viiiiiiiiiiiiiii,
+  /** @export */ D: _llvm_eh_typeid_for,
   /** @export */ pe: openbw_audio_free_wav_js,
-  /** @export */ O: openbw_audio_init_js,
+  /** @export */ P: openbw_audio_init_js,
   /** @export */ Te: openbw_audio_is_playing_js,
   /** @export */ Ke: openbw_audio_load_wav_js,
   /** @export */ Ea: openbw_audio_play_js,
-  /** @export */ M: openbw_audio_set_volume_js
+  /** @export */ N: openbw_audio_set_volume_js
 };
 
 var wasmExports;
@@ -11103,14 +11112,14 @@ if (Module["noInitialRun"]) shouldRunNow = false;
 run();
 
 // end include: postamble.js
-// include: F:\Project\stl-rep\agent\temp\classic-wasm-trigger-fix\openbw\scripts\replay-runtime-lifecycle.js
+// include: scripts/replay-runtime-lifecycle.js
 Module.disposeReplayEngine = function() {
   if (typeof MainLoop !== "undefined") MainLoop.pause(); else if (typeof Browser !== "undefined" && Browser.mainLoop) Browser.mainLoop.pause();
   if (typeof JSEvents !== "undefined") JSEvents.removeAllEventListeners();
   if (typeof SDL !== "undefined" && SDL.quit) SDL.quit();
 };
 
-// end include: F:\Project\stl-rep\agent\temp\classic-wasm-trigger-fix\openbw\scripts\replay-runtime-lifecycle.js
+// end include: scripts/replay-runtime-lifecycle.js
 // include: postamble_modularize.js
 // In MODULARIZE mode we wrap the generated code in a factory function
 // and return either the Module itself, or a promise of the module.

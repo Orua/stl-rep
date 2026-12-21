@@ -1,0 +1,21 @@
+--- a/ui/ui.h
++++ b/ui/ui.h
+@@ -706,8 +706,18 @@
+ 		return r;
+ 	}
+ 
++	bool sound_position_is_on_screen(xy position) const {
++		return position.x >= screen_pos.x && position.x < screen_pos.x + int(view_width) &&
++			position.y >= screen_pos.y && position.y < screen_pos.y + int(view_height);
++	}
++
+ 	void play_sound_internal(int id, xy position, const unit_t* source_unit, sound_mix_group mix_group, bool positional, bool critical = false) {
+ 		if (global_volume == 0 || group_volume(mix_group) == 0) return;
++		if (source_unit) {
++			if (!sound_position_is_on_screen(source_unit->position)) return;
++		} else if (positional && position != xy() && !sound_position_is_on_screen(position)) {
++			return;
++		}
+ 		if (id <= 0 || (size_t)id >= has_loaded_sound.size()) return;
+ 		if (!has_loaded_sound[id]) {
+ 			has_loaded_sound[id] = true;

@@ -1,8 +1,7 @@
 diff --git a/engines/classic/actions.h b/engines/classic/actions.h
-index 5a0ad23..6b445cc 100644
 --- a/engines/classic/actions.h
 +++ b/engines/classic/actions.h
-@@ -808,14 +808,7 @@ struct action_functions: state_functions {
+@@ -808,14 +808,7 @@
  	}
  
  	bool action_set_alliances(int owner, std::array<int, 12> alliances) {
@@ -19,10 +18,9 @@ index 5a0ad23..6b445cc 100644
  	}
  
 diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
-index 1f45b9d..4e6a720 100644
 --- a/engines/classic/bwgame.h
 +++ b/engines/classic/bwgame.h
-@@ -244,6 +244,7 @@ struct state_base_copyable {
+@@ -244,6 +244,7 @@
  	std::array<a_vector<running_trigger>, 8> running_triggers;
  	std::array<int, 12> trigger_wait_timers;
  	std::array<bool, 12> trigger_waiting;
@@ -30,10 +28,21 @@ index 1f45b9d..4e6a720 100644
  
  	size_t active_orders_size;
  	size_t active_bullets_size;
-@@ -8563,6 +8564,17 @@ struct state_functions {
- 		return true;
- 	}
+@@ -2536,7 +2537,7 @@
+ 		if (tile_pos.y + tile_size.y > game_st.map_tile_height) return false;
+ 		if (u && !u_flying(u) && !u_grounded_building(u) && !is_reachable(u, xy(int(tile_pos.x * 32), int(tile_pos.y * 32)))) return false;
  
+-		int visibility_mask = 1 << owner;
++		int visibility_mask = u ? (1 << owner) : 0; // Trigger placement checks the actual tiles even in fog.
+ 
+ 		if (unit_is_refinery(unit_type)) {
+ 			xy gas_placement_size = get_unit_type(UnitTypes::Resource_Vespene_Geyser)->placement_size;
+@@ -8561,6 +8562,17 @@
+ 		}
+ 
+ 		return true;
++	}
++
 +	void set_player_alliances(int owner, const std::array<int, 12>& alliances) {
 +		st.alliances.at(owner) = alliances;
 +		for (unit_t* u : ptr(st.player_units[owner])) {
@@ -43,12 +52,27 @@ index 1f45b9d..4e6a720 100644
 +				}
 +			}
 +		}
-+	}
-+
+ 	}
+ 
  	bool unit_target_is_enemy(const unit_t* u, const unit_t* target) const {
- 		int n_owner = target->owner;
- 		if (n_owner == 11) n_owner = target->sprite->owner;
-@@ -18921,6 +18933,11 @@ struct state_functions {
+@@ -13155,7 +13167,7 @@
+ 		for (int i : active_players()) {
+ 			for (auto& rt : st.running_triggers[i]) {
+ 				if (rt.flags & 8) continue;
+-				auto& t = *rt.t;
++				const auto& t = game_st.triggers.at(rt.trigger_index);
+ 				bool execute_now = true;
+ 				if (~rt.flags & 1) {
+ 					for (auto& c : t.conditions) {
+@@ -18843,6 +18855,6 @@
+ 	bool trigger_count_comparison(const trigger::condition& c, int count) const {
+ 		if (c.num_n == 0) return count >= c.count_n;
+ 		else if (c.num_n == 1) return count <= c.count_n;
+-		else if (c.num_n == 2) return count == c.count_n;
++		else if (c.num_n == 10) return count == c.count_n; // CHK Exactly (2 means Switch Set)
+ 		else return false;
+ 	}
+@@ -18921,8 +18933,13 @@
  			return trigger_count_comparison(c, trigger_command_count(st, owner, c.group, c.unit_id, c.num_n != 1));
  		case 3: // bring
  			return trigger_count_comparison(c, trigger_command_count(trigger_bring_count(st.locations.at(c.location - 1)), owner, c.group, c.unit_id, c.num_n != 1));
@@ -57,16 +81,21 @@ index 1f45b9d..4e6a720 100644
 +			if (c.num_n == 3) return !st.trigger_switches.at(c.extra_n);
 +			error("unknown trigger switch condition %d", c.num_n);
 +			return false;
- 		case 12: // elapsed time
- 			return trigger_count_comparison(c, st.current_frame);
+-		case 12: // elapsed time
+-			return trigger_count_comparison(c, st.current_frame);
++		case 12: // Elapsed Time counts game seconds (16 frames at any speed).
++			return trigger_count_comparison(c, st.current_frame / 16);
  		case 14: // opponents
-@@ -19095,6 +19112,22 @@ struct state_functions {
+ 			return trigger_count_comparison(c, trigger_opponent_count(owner, c.group));
+ 		case 22: // always
+@@ -19095,6 +19112,24 @@
  			st.trigger_wait_timers[owner] = a.time_n;
  			ra.flags |= 1;
  			return false;
 +		case 8: // Play WAV
 +		case 9: // Display text message
 +		case 12: // Set mission objectives
++		case 47: // Map editor comment
 +			// Embedded replay scenarios carry these actions, but not custom WAV files.
 +			// These presentation actions do not change the simulated game state.
 +			return true;
@@ -76,6 +105,7 @@ index 1f45b9d..4e6a720 100644
 +			case 4: value = true; break;
 +			case 5: value = false; break;
 +			case 6: value = !value; break;
++			case 11: value = (lcg_rand(57) & 0x80) != 0; break; // Randomize switch
 +			default: error("unknown trigger switch action %d", a.num_n);
 +			}
 +			return true;
@@ -83,18 +113,18 @@ index 1f45b9d..4e6a720 100644
  		case 15: // ai script
  			switch (a.group2_n) {
  			case 0x3069562b:
-@@ -19125,6 +19158,10 @@ struct state_functions {
+@@ -19124,6 +19159,10 @@
+ 			default:
  				error("unknown ai script");
  			}
- 			return true;
++			return true;
 +		case 20: // Leaderboard (Kills)
 +		case 21: // Leaderboard (Points)
 +			// Leaderboard display does not change scores or other simulation state.
-+			return true;
+ 			return true;
  		case 22: // kill unit
  			for (int p : trigger_players(owner, a.group_n)) {
- 				int uid = a.extra_n;
-@@ -19329,6 +19366,15 @@ struct state_functions {
+@@ -19329,6 +19368,15 @@
  				set_unit_resources(u, a.group2_n);
  			}
  			return true;
@@ -110,7 +140,7 @@ index 1f45b9d..4e6a720 100644
  		default:
  			error("unknown trigger action %d", a.type);
  			return false;
-@@ -20019,6 +20065,7 @@ struct game_load_functions : state_functions {
+@@ -20019,6 +20067,7 @@
  		st.running_triggers = {};
  		st.trigger_wait_timers = {};
  		st.trigger_waiting = {};
@@ -118,7 +148,7 @@ index 1f45b9d..4e6a720 100644
  
  		int max_unit_width = 0;
  		int max_unit_height = 0;
-@@ -21291,8 +21338,13 @@ struct game_load_functions : state_functions {
+@@ -21291,8 +21340,13 @@
  					if (std::get<1>(v)) error("map is missing required chunk '%s'", tagstr(tag));
  				} else {
  					if (!tag_funcs[tag]) error("tag '%s' is missing a function", tagstr(tag));
@@ -134,7 +164,7 @@ index 1f45b9d..4e6a720 100644
  					}
  				}
  			}
-@@ -21324,22 +21376,24 @@ struct game_load_functions : state_functions {
+@@ -21324,22 +21378,24 @@
  			}
  		};
  		tag_funcs["STR "] = [&](data_reader_le r) {
@@ -155,6 +185,7 @@ index 1f45b9d..4e6a720 100644
 -					game_st.map_strings[i] = a_string(b, (char*)t.ptr - b - 1);
 -				} else {
 -					game_st.map_strings[i] = "<invalid string offset>";
+-				}
 +				if (offset < start.left()) {
 +					const auto* first = start.ptr + offset;
 +					const auto* end = start.ptr + start.left();
@@ -163,8 +194,58 @@ index 1f45b9d..4e6a720 100644
 +						game_st.map_strings[i] = a_string(reinterpret_cast<const char*>(first), terminator - first);
 +						continue;
 +					}
- 				}
++				}
 +				game_st.map_strings[i] = "<invalid string offset>";
  			}
  		};
  		tag_funcs["SPRP"] = [&](data_reader_le r) {
+@@ -21778,13 +21834,14 @@
+ 				}
+ 				if (!enabled_for_any) game_st.triggers.pop_back();
+ 			}
+-			for (auto& t : game_st.triggers) {
++			for (size_t trigger_index = 0; trigger_index != game_st.triggers.size(); ++trigger_index) {
++				const auto& t = game_st.triggers[trigger_index];
+ 				for (int i = 0; i != 8; ++i) {
+ 					if (st.players[i].controller != player_t::controller_occupied) continue;
+ 					if (!t.enabled[i] && !t.enabled.at(17 + st.players[i].force) && !t.enabled[17]) continue;
+ 					st.running_triggers[i].emplace_back();
+ 					auto& rt = st.running_triggers[i].back();
+-					rt.t = &t;
++					rt.trigger_index = trigger_index;
+ 					rt.flags = t.execution_flags;
+ 				}
+ 			}
+diff --git a/engines/classic/game_types.h b/engines/classic/game_types.h
+--- a/engines/classic/game_types.h
++++ b/engines/classic/game_types.h
+@@ -188,7 +188,7 @@
+ 		int flags = 0;
+ 	};
+ 	std::array<action, 64> actions;
+-	const trigger* t = nullptr;
++	size_t trigger_index = 0;
+ 	int flags = 0;
+ 	size_t current_action_index = 0;
+ };
+diff --git a/engines/classic/replay.h b/engines/classic/replay.h
+--- a/engines/classic/replay.h
++++ b/engines/classic/replay.h
+@@ -219,4 +219,17 @@
+ 				}
+ 			}
++			// Top vs Bottom stores teams in the header. These starting relations are
++			// established before the first frame, not sent as player commands.
++			if (game_type == 15) {
++				for (size_t i = 0; i < 8; ++i) {
++					if (slot_controller[i] != player_t::controller_occupied || !slot_force[i]) continue;
++					for (size_t j = 0; j < 8; ++j) {
++						if (i == j || slot_controller[j] != player_t::controller_occupied) continue;
++						if (slot_force[i] != slot_force[j]) continue;
++						st.alliances[i][j] = 2;
++						st.shared_vision[i] |= 1 << j;
++					}
++				}
++			}
+ 			st.lcg_rand_state = random_seed;
+ 		}, initial_processing);
