@@ -1,0 +1,122 @@
+diff --git a/engines/classic/replay.h b/engines/classic/replay.h
+index d00f8e7..cfd2fd7 100644
+--- a/engines/classic/replay.h
++++ b/engines/classic/replay.h
+@@ -407,6 +407,7 @@ struct replay_functions: action_functions {
+ 	int applied_mechanics = 0;
+ 	int chosen_profile = -1;
+ 	bool fixed_profile = false;
++	bool prechecked_rules = false;
+ 	bool saw_group_add = false;
+ 	int first_unresolved_frame = -1;
+ 
+@@ -418,6 +419,32 @@ struct replay_functions: action_functions {
+ 		fixed_profile = true;
+ 	}
+ 
++	bool install_verified_rules(int index, int extra, int end_frame, const uint32_t* pairs, int count) {
++		const int allowed_extra = probe_range | addon_queue;
++		if (index < 0 || index >= profile_count || (extra & ~allowed_extra) ||
++		    st.current_frame != 0 || end_frame <= 0 || end_frame != replay_st.end_frame ||
++		    count < 0 || count > 2048 || (count && !pairs)) return false;
++
++		a_vector<classic_rule_trial::pending_selection> events;
++		for (int i = 0; i < count; ++i) {
++			const uint32_t frame = pairs[2 * i], tag = pairs[2 * i + 1];
++			if (frame > uint32_t(end_frame) || tag == 0 || tag > 0xffff) return false;
++			events.push_back({int(frame), tag});
++		}
++		// Retain a clean start for the normal recovery path if playback disagrees.
++		auto initial = std::make_shared<recovery_checkpoint>();
++		state_copier(st, initial->world)();
++		initial->actions = copy_state(action_st, st, initial->world);
++
++		chosen_profile = index;
++		selected_classic_rules = classic_profiles[index].rules | extra;
++		pending_classic_rules = 0;
++		initial_world = std::move(initial);
++		confirmed_in_transit = std::move(events);
++		prechecked_rules = true;
++		return true;
++	}
++
+ 	const char* match_status() const {
+ 		if (fixed_profile) return "manual";
+ 		if (verified_recovery) return "verified_recovery";
+@@ -607,6 +634,7 @@ struct replay_functions: action_functions {
+ 				review->with_probe &= ~(1 << i);
+ 		}
+ 		if (!review->has_candidates()) review.reset();
++		if (review) prechecked_rules = false;
+ 		return bool(review);
+ 	}
+ 
+@@ -888,6 +916,7 @@ struct replay_functions: action_functions {
+ 		applied_mechanics = 0;
+ 		saw_group_add = false;
+ 		fixed_profile = false;
++		prechecked_rules = false;
+ 		first_unresolved_frame = -1;
+ 		confirmed_in_transit.clear();
+ 		live_samples = {};
+diff --git a/scripts/build_web_replay_viewer.sh b/scripts/build_web_replay_viewer.sh
+index 8dcbd7f..6be4aa8 100755
+--- a/scripts/build_web_replay_viewer.sh
++++ b/scripts/build_web_replay_viewer.sh
+@@ -23,9 +23,11 @@ for target in classic remastered; do
+   if [ "${target}" = classic ]; then
+     destination="${OUTPUT_DIR}"
+     factory="createClassicReplayEngine"
++    recipe_export=",'_replay_install_verified_rules'"
+   else
+     destination="${OUTPUT_DIR}/remastered"
+     factory="createRemasteredReplayEngine"
++    recipe_export=""
+     extra_flags=(-DOPENBW_REMASTERED_RUNTIME -s USE_ZLIB=1)
+   fi
+   mkdir -p "${destination}"
+@@ -43,10 +45,13 @@ em++ -std=c++14 \
+   -s MODULARIZE=1 -s EXPORT_NAME="${factory}" \
+   --post-js "${ROOT_DIR}/scripts/replay-runtime-lifecycle.js" \
+   -s EXTRA_EXPORTED_RUNTIME_METHODS="['callMain','UTF8ToString']" \
+-  -s EXPORTED_FUNCTIONS="['_main','_ui_resize','_ui_can_resize','_ui_set_minimap_reference_size','_ui_set_minimap_bottom_inset','_ui_get_minimap_rect','_ui_get_screen_pos','_ui_set_screen_center','_ui_set_screen_center_manual','_ui_get_present_count','_ui_force_static_redraw','_replay_get_value','_replay_set_value','_observer_get_value','_observer_get_mode','_observer_set_mode','_observer_set_value','_fog_of_war_get_value','_fog_of_war_vision_get_value','_fog_of_war_set_value','_fog_of_war_player_get_value','_fog_of_war_player_set_value','_force_red_blue_colors_get_value','_force_red_blue_colors_set_value','_player_get_value','_load_replay']" \
++  -s EXPORTED_FUNCTIONS="['_main','_ui_resize','_ui_can_resize','_ui_set_minimap_reference_size','_ui_set_minimap_bottom_inset','_ui_get_minimap_rect','_ui_get_screen_pos','_ui_set_screen_center','_ui_set_screen_center_manual','_ui_get_present_count','_ui_force_static_redraw','_replay_get_value','_replay_set_value','_observer_get_value','_observer_get_mode','_observer_set_mode','_observer_set_value','_fog_of_war_get_value','_fog_of_war_vision_get_value','_fog_of_war_set_value','_fog_of_war_player_get_value','_fog_of_war_player_set_value','_force_red_blue_colors_get_value','_force_red_blue_colors_set_value','_player_get_value','_load_replay'${recipe_export}]" \
+   -o openbw.js \
+   openbw/ui/sdl2.cpp openbw/ui/gfxtest.cpp dlmalloc/malloc.c
+   popd >/dev/null
++  if [ "${target}" = classic ]; then
++    node "${WRAPPER_DIR}/build/check-classic-engine.cjs" "${target_dir}"
++  fi
+   sed -i '${/^[[:space:]]*$/d;}' "${target_dir}/openbw.js"
+   cp "${target_dir}/openbw.js" "${destination}/openbw.js"
+   cp "${target_dir}/openbw.wasm" "${destination}/openbw.wasm"
+diff --git a/ui/gfxtest.cpp b/ui/gfxtest.cpp
+index 7c7f9e0..6c47c8e 100644
+--- a/ui/gfxtest.cpp
++++ b/ui/gfxtest.cpp
+@@ -799,6 +799,8 @@ extern "C" double replay_get_value(int index) {
+ 		return (m->ui.selected_classic_rules & bwgame::probe_range) ? 1 : 0;
+ 	case 14:
+ 		return (m->ui.selected_classic_rules & bwgame::addon_queue) ? 1 : 0;
++	case 15:
++		return m->ui.prechecked_rules ? 1 : 0;
+ #endif
+ 	default:
+ 		return 0;
+@@ -1459,6 +1461,16 @@ extern "C" int load_replay(const uint8_t* data, size_t len) {
+ 	}
+ }
+ 
++#ifndef OPENBW_REMASTERED_RUNTIME
++extern "C" int replay_install_verified_rules(int index, int extra, int frames, const uint32_t* pairs, int count) {
++	try {
++		return any_replay_loaded && m->ui.install_verified_rules(index, extra, frames, pairs, count);
++	} catch (const std::exception&) {
++		return 0;
++	}
++}
++#endif
++
+ #endif
+ 
+ int main() {

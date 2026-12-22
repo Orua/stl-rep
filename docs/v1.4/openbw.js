@@ -10441,16 +10441,16 @@ var wasmImports = {
   /** @export */ ec: _emscripten_glUniform4f,
   /** @export */ dc: _emscripten_glUniform4fv,
   /** @export */ cc: _emscripten_glUniform4i,
-  /** @export */ ac: _emscripten_glUniform4iv,
-  /** @export */ $b: _emscripten_glUniformMatrix2fv,
-  /** @export */ _b: _emscripten_glUniformMatrix3fv,
-  /** @export */ Zb: _emscripten_glUniformMatrix4fv,
-  /** @export */ Yb: _emscripten_glUseProgram,
-  /** @export */ Xb: _emscripten_glValidateProgram,
-  /** @export */ Wb: _emscripten_glVertexAttrib1f,
-  /** @export */ Vb: _emscripten_glVertexAttrib1fv,
-  /** @export */ Ub: _emscripten_glVertexAttrib2f,
-  /** @export */ Tb: _emscripten_glVertexAttrib2fv,
+  /** @export */ bc: _emscripten_glUniform4iv,
+  /** @export */ ac: _emscripten_glUniformMatrix2fv,
+  /** @export */ $b: _emscripten_glUniformMatrix3fv,
+  /** @export */ _b: _emscripten_glUniformMatrix4fv,
+  /** @export */ Zb: _emscripten_glUseProgram,
+  /** @export */ Yb: _emscripten_glValidateProgram,
+  /** @export */ Xb: _emscripten_glVertexAttrib1f,
+  /** @export */ Wb: _emscripten_glVertexAttrib1fv,
+  /** @export */ Vb: _emscripten_glVertexAttrib2f,
+  /** @export */ Ub: _emscripten_glVertexAttrib2fv,
   /** @export */ Sb: _emscripten_glVertexAttrib3f,
   /** @export */ Rb: _emscripten_glVertexAttrib3fv,
   /** @export */ Qb: _emscripten_glVertexAttrib4f,
@@ -10474,7 +10474,7 @@ var wasmImports = {
   /** @export */ ya: _emscripten_set_keydown_callback_on_thread,
   /** @export */ wa: _emscripten_set_keypress_callback_on_thread,
   /** @export */ xa: _emscripten_set_keyup_callback_on_thread,
-  /** @export */ bc: _emscripten_set_main_loop_arg,
+  /** @export */ Tb: _emscripten_set_main_loop_arg,
   /** @export */ aa: _emscripten_set_mousedown_callback_on_thread,
   /** @export */ _: _emscripten_set_mouseenter_callback_on_thread,
   /** @export */ Z: _emscripten_set_mouseleave_callback_on_thread,
@@ -10529,9 +10529,9 @@ var wasmImports = {
   /** @export */ l: invoke_viiiiii,
   /** @export */ x: invoke_viiiiiii,
   /** @export */ U: invoke_viiiiiiii,
-  /** @export */ C: invoke_viiiiiiiiii,
+  /** @export */ D: invoke_viiiiiiiiii,
   /** @export */ K: invoke_viiiiiiiiiiiiiii,
-  /** @export */ D: _llvm_eh_typeid_for,
+  /** @export */ C: _llvm_eh_typeid_for,
   /** @export */ pe: openbw_audio_free_wav_js,
   /** @export */ P: openbw_audio_init_js,
   /** @export */ Te: openbw_audio_is_playing_js,
@@ -10598,51 +10598,53 @@ var _player_get_value = Module["_player_get_value"] = (a0, a1) => (_player_get_v
 
 var _load_replay = Module["_load_replay"] = (a0, a1) => (_load_replay = Module["_load_replay"] = wasmExports["vf"])(a0, a1);
 
-var _malloc = Module["_malloc"] = a0 => (_malloc = Module["_malloc"] = wasmExports["wf"])(a0);
+var _replay_install_verified_rules = Module["_replay_install_verified_rules"] = (a0, a1, a2, a3, a4) => (_replay_install_verified_rules = Module["_replay_install_verified_rules"] = wasmExports["wf"])(a0, a1, a2, a3, a4);
 
-var _main = Module["_main"] = (a0, a1) => (_main = Module["_main"] = wasmExports["xf"])(a0, a1);
+var _malloc = Module["_malloc"] = a0 => (_malloc = Module["_malloc"] = wasmExports["xf"])(a0);
 
-var _free = Module["_free"] = a0 => (_free = Module["_free"] = wasmExports["yf"])(a0);
+var _main = Module["_main"] = (a0, a1) => (_main = Module["_main"] = wasmExports["yf"])(a0, a1);
 
-var _fileno = a0 => (_fileno = wasmExports["zf"])(a0);
+var _free = Module["_free"] = a0 => (_free = Module["_free"] = wasmExports["zf"])(a0);
 
-var _setThrew = (a0, a1) => (_setThrew = wasmExports["Af"])(a0, a1);
+var _fileno = a0 => (_fileno = wasmExports["Af"])(a0);
 
-var __emscripten_tempret_set = a0 => (__emscripten_tempret_set = wasmExports["Bf"])(a0);
+var _setThrew = (a0, a1) => (_setThrew = wasmExports["Bf"])(a0, a1);
 
-var __emscripten_stack_restore = a0 => (__emscripten_stack_restore = wasmExports["Cf"])(a0);
+var __emscripten_tempret_set = a0 => (__emscripten_tempret_set = wasmExports["Cf"])(a0);
 
-var __emscripten_stack_alloc = a0 => (__emscripten_stack_alloc = wasmExports["Df"])(a0);
+var __emscripten_stack_restore = a0 => (__emscripten_stack_restore = wasmExports["Df"])(a0);
 
-var _emscripten_stack_get_current = () => (_emscripten_stack_get_current = wasmExports["Ef"])();
+var __emscripten_stack_alloc = a0 => (__emscripten_stack_alloc = wasmExports["Ef"])(a0);
 
-var ___cxa_decrement_exception_refcount = a0 => (___cxa_decrement_exception_refcount = wasmExports["Ff"])(a0);
+var _emscripten_stack_get_current = () => (_emscripten_stack_get_current = wasmExports["Ff"])();
 
-var ___cxa_increment_exception_refcount = a0 => (___cxa_increment_exception_refcount = wasmExports["Gf"])(a0);
+var ___cxa_decrement_exception_refcount = a0 => (___cxa_decrement_exception_refcount = wasmExports["Gf"])(a0);
 
-var ___cxa_can_catch = (a0, a1, a2) => (___cxa_can_catch = wasmExports["Hf"])(a0, a1, a2);
+var ___cxa_increment_exception_refcount = a0 => (___cxa_increment_exception_refcount = wasmExports["Hf"])(a0);
 
-var ___cxa_get_exception_ptr = a0 => (___cxa_get_exception_ptr = wasmExports["If"])(a0);
+var ___cxa_can_catch = (a0, a1, a2) => (___cxa_can_catch = wasmExports["If"])(a0, a1, a2);
 
-var dynCall_iij = Module["dynCall_iij"] = (a0, a1, a2, a3) => (dynCall_iij = Module["dynCall_iij"] = wasmExports["Jf"])(a0, a1, a2, a3);
+var ___cxa_get_exception_ptr = a0 => (___cxa_get_exception_ptr = wasmExports["Jf"])(a0);
 
-var dynCall_iiijiiiii = Module["dynCall_iiijiiiii"] = (a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) => (dynCall_iiijiiiii = Module["dynCall_iiijiiiii"] = wasmExports["Kf"])(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
+var dynCall_iij = Module["dynCall_iij"] = (a0, a1, a2, a3) => (dynCall_iij = Module["dynCall_iij"] = wasmExports["Kf"])(a0, a1, a2, a3);
 
-var dynCall_ji = Module["dynCall_ji"] = (a0, a1) => (dynCall_ji = Module["dynCall_ji"] = wasmExports["Lf"])(a0, a1);
+var dynCall_iiijiiiii = Module["dynCall_iiijiiiii"] = (a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) => (dynCall_iiijiiiii = Module["dynCall_iiijiiiii"] = wasmExports["Lf"])(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
 
-var dynCall_jiji = Module["dynCall_jiji"] = (a0, a1, a2, a3, a4) => (dynCall_jiji = Module["dynCall_jiji"] = wasmExports["Mf"])(a0, a1, a2, a3, a4);
+var dynCall_ji = Module["dynCall_ji"] = (a0, a1) => (dynCall_ji = Module["dynCall_ji"] = wasmExports["Mf"])(a0, a1);
 
-var dynCall_j = Module["dynCall_j"] = a0 => (dynCall_j = Module["dynCall_j"] = wasmExports["Nf"])(a0);
+var dynCall_jiji = Module["dynCall_jiji"] = (a0, a1, a2, a3, a4) => (dynCall_jiji = Module["dynCall_jiji"] = wasmExports["Nf"])(a0, a1, a2, a3, a4);
 
-var dynCall_iiiiij = Module["dynCall_iiiiij"] = (a0, a1, a2, a3, a4, a5, a6) => (dynCall_iiiiij = Module["dynCall_iiiiij"] = wasmExports["Of"])(a0, a1, a2, a3, a4, a5, a6);
+var dynCall_j = Module["dynCall_j"] = a0 => (dynCall_j = Module["dynCall_j"] = wasmExports["Of"])(a0);
 
-var dynCall_viijii = Module["dynCall_viijii"] = (a0, a1, a2, a3, a4, a5, a6) => (dynCall_viijii = Module["dynCall_viijii"] = wasmExports["Pf"])(a0, a1, a2, a3, a4, a5, a6);
+var dynCall_iiiiij = Module["dynCall_iiiiij"] = (a0, a1, a2, a3, a4, a5, a6) => (dynCall_iiiiij = Module["dynCall_iiiiij"] = wasmExports["Pf"])(a0, a1, a2, a3, a4, a5, a6);
 
-var dynCall_jiiii = Module["dynCall_jiiii"] = (a0, a1, a2, a3, a4) => (dynCall_jiiii = Module["dynCall_jiiii"] = wasmExports["Qf"])(a0, a1, a2, a3, a4);
+var dynCall_viijii = Module["dynCall_viijii"] = (a0, a1, a2, a3, a4, a5, a6) => (dynCall_viijii = Module["dynCall_viijii"] = wasmExports["Qf"])(a0, a1, a2, a3, a4, a5, a6);
 
-var dynCall_iiiiijj = Module["dynCall_iiiiijj"] = (a0, a1, a2, a3, a4, a5, a6, a7, a8) => (dynCall_iiiiijj = Module["dynCall_iiiiijj"] = wasmExports["Rf"])(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+var dynCall_jiiii = Module["dynCall_jiiii"] = (a0, a1, a2, a3, a4) => (dynCall_jiiii = Module["dynCall_jiiii"] = wasmExports["Rf"])(a0, a1, a2, a3, a4);
 
-var dynCall_iiiiiijj = Module["dynCall_iiiiiijj"] = (a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) => (dynCall_iiiiiijj = Module["dynCall_iiiiiijj"] = wasmExports["Sf"])(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
+var dynCall_iiiiijj = Module["dynCall_iiiiijj"] = (a0, a1, a2, a3, a4, a5, a6, a7, a8) => (dynCall_iiiiijj = Module["dynCall_iiiiijj"] = wasmExports["Sf"])(a0, a1, a2, a3, a4, a5, a6, a7, a8);
+
+var dynCall_iiiiiijj = Module["dynCall_iiiiiijj"] = (a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) => (dynCall_iiiiiijj = Module["dynCall_iiiiiijj"] = wasmExports["Tf"])(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
 
 function invoke_vii(index, a1, a2) {
   var sp = stackSave();
@@ -11112,14 +11114,14 @@ if (Module["noInitialRun"]) shouldRunNow = false;
 run();
 
 // end include: postamble.js
-// include: scripts/replay-runtime-lifecycle.js
+// include: F:\Project\stl-rep\agent\temp\replay-rule-pilot-20261222\openbw\scripts\replay-runtime-lifecycle.js
 Module.disposeReplayEngine = function() {
   if (typeof MainLoop !== "undefined") MainLoop.pause(); else if (typeof Browser !== "undefined" && Browser.mainLoop) Browser.mainLoop.pause();
   if (typeof JSEvents !== "undefined") JSEvents.removeAllEventListeners();
   if (typeof SDL !== "undefined" && SDL.quit) SDL.quit();
 };
 
-// end include: scripts/replay-runtime-lifecycle.js
+// end include: F:\Project\stl-rep\agent\temp\replay-rule-pilot-20261222\openbw\scripts\replay-runtime-lifecycle.js
 // include: postamble_modularize.js
 // In MODULARIZE mode we wrap the generated code in a factory function
 // and return either the Module itself, or a promise of the module.

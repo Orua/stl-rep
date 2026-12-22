@@ -601,7 +601,7 @@ body.pregame-active :is(.infobar-container, .replay-control, .replay-clock) { di
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 39.9375em) {
+@media (max-width: 39.9375em), (max-height: 32em) and (pointer: coarse) {
   .widget_replay_viewer_widget > .replay-control {
     --replay-command-gap: 2px;
     --replay-control-padding: 8px;

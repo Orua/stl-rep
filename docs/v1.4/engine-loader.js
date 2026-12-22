@@ -4,6 +4,7 @@ var replayLoadQueue = Promise.resolve();
 var classicReplayHasWarning = false;
 var remasteredTerrainPromise;
 var remasteredFactoryPromise;
+var classicRuleset = "classic-1.5.38-rules1";
 
 function replay_engine_format(bytes) {
     if (bytes.length < 30) throw new Error("录像文件过短");
@@ -25,7 +26,7 @@ function initialize_replay_engine(format, factory) {
             locateFile: function(name) {
                 return format === "remastered"
                     ? "v1.4/remastered/" + name + "?ver=1.5.38"
-                    : "v1.4/" + name + "?ver=1.5.38";
+                    : "v1.4/" + name + "?ver=1.5.38-rules1-minimap1";
             },
             onProfileReview: show_profile_review,
             onProfileReviewEnd: finish_profile_review,
@@ -125,13 +126,65 @@ async function prepare_replay_engine(bytes) {
     await replayEngineReady;
 }
 
+async function get_prechecked_replay_rules(bytes) {
+    if (!ajax_object.replay_file || activeReplayEngine !== "classic" ||
+        typeof Module._replay_install_verified_rules !== "function" || !window.crypto?.subtle) return null;
+    var params = new URLSearchParams(window.location.hash.slice(1));
+    var rule = params.get("rule");
+    var expected = params.get("sha256");
+    if (!rule || rule.length > 35000 || !/^[0-9a-f]{64}$/.test(expected || "")) return null;
+
+    var fields = rule.split("_");
+    if (fields.length < 4 || fields.length > 4100 || fields.length % 2 !== 0 || fields[0] !== classicRuleset ||
+        fields.slice(1).some(function(field) { return !/^\d{1,10}$/.test(field); })) return null;
+
+    var events = [];
+    for (var i = 4; i < fields.length; i += 2) {
+        events.push([Number(fields[i]), Number(fields[i + 1])]);
+    }
+    try {
+        var digest = new Uint8Array(await window.crypto.subtle.digest("SHA-256", bytes));
+        var key = Array.from(digest, function(value) { return value.toString(16).padStart(2, "0"); }).join("");
+        return key === expected ? [Number(fields[1]), Number(fields[2]), Number(fields[3]), events] : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+function apply_prechecked_replay_rules(recipe) {
+    if (!Array.isArray(recipe) || recipe.length !== 4) return;
+    var [profile, extra, frames, events] = recipe;
+    if (!Number.isInteger(profile) || profile < 0 || profile > 4 || ![0, 16, 32, 48].includes(extra) ||
+        !Number.isInteger(frames) || frames !== _replay_get_value(4) || !Array.isArray(events) || events.length > 2048) return;
+    var words = new Uint32Array(events.length * 2);
+    for (var i = 0; i < events.length; ++i) {
+        var pair = events[i];
+        if (!Array.isArray(pair) || pair.length !== 2 || !Number.isInteger(pair[0]) || pair[0] < 0 || pair[0] > frames ||
+            !Number.isInteger(pair[1]) || pair[1] < 1 || pair[1] > 65535) return;
+        words[2 * i] = pair[0];
+        words[2 * i + 1] = pair[1];
+    }
+    var pointer = words.length ? _malloc(words.byteLength) : 0;
+    if (words.length && !pointer) return;
+    try {
+        if (pointer) Module.HEAPU32.set(words, pointer >>> 2);
+        if (Module._replay_install_verified_rules(profile, extra, frames, pointer, events.length)) update_info_tab();
+    } finally {
+        if (pointer) _free(pointer);
+    }
+}
+
 function load_replay_bytes(bytes) {
     replayLoadQueue = replayLoadQueue.then(async function() {
         await prepare_replay_engine(bytes);
+        var recipe = await get_prechecked_replay_rules(bytes);
         var buffer = allocate_replay_buffer(bytes);
         reviewDialog.close();
         classicReplayHasWarning = false;
-        try { start_replay(buffer, bytes.length); }
+        try {
+            start_replay(buffer, bytes.length);
+            if (recipe) apply_prechecked_replay_rules(recipe);
+        }
         finally { _free(buffer); }
     }).catch(function(error) {
         handle_replay_error(error.message || String(error));
@@ -150,6 +203,7 @@ function update_replay_version_note(id) {
     var candidates = _replay_get_value(10);
     var parts = [profile ? "匹配规则 " + UTF8ToString(profile) : "经典版默认规则"];
     if (profile && (classicReplayHasWarning || _replay_get_value(9) >= 0)) parts.push("部分匹配");
+    else if (profile && _replay_get_value(15)) parts.push("已加载整场预核对规则");
     else if (profile && _replay_get_value(11)) parts.push("已通过整场操作核对");
     if (profile && _replay_get_value(13)) parts.push("探机制动前判距");
     if (profile && _replay_get_value(14)) parts.push("旧版附属建筑队列");

@@ -99,6 +99,15 @@ checks that the packaged web files match this repository's `docs/` files.
 Running `npm run build` inside `desktop/` repackages the current `docs/` files
 without recompiling the engine.
 
+With `build/patches/replay-verified-rules.patch` applied to the sibling engine,
+the web build checks the classic JS and WASM before copying them into `docs/`.
+Run the same check from this repository after any manual build. GitHub Actions
+also checks the committed bundle.
+
+```bash
+node build/check-classic-engine.cjs docs/v1.4
+```
+
 On Windows, run `desktop/scripts/register-file-association.ps1` after the first
 build. It registers the executable in `desktop/dist/replay-viewer-desktop/`,
 which subsequent builds update in place. Existing user defaults for other apps
