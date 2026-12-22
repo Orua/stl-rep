@@ -522,49 +522,49 @@ var tempI64;
 // end include: runtime_debug.js
 // === Body ===
 var ASM_CONSTS = {
-  180744: $0 => {
+  180920: $0 => {
     js_fatal_error($0);
   },
-  180766: $0 => {
+  180942: $0 => {
     js_fatal_error($0);
   },
-  180788: $0 => {
+  180964: $0 => {
     Module.replayError = UTF8ToString($0);
   },
-  180829: () => {
+  181005: () => {
     js_pre_main_loop();
   },
-  180851: $0 => {
+  181027: $0 => {
     handle_replay_error(UTF8ToString($0));
   },
-  180892: () => {
+  181068: () => {
     js_post_main_loop();
   },
-  180915: ($0, $1, $2) => {
+  181091: ($0, $1, $2) => {
     js_download_file($0, $1, $2);
   },
-  180947: ($0, $1, $2) => {
+  181123: ($0, $1, $2) => {
     js_download_file($0, $1, $2);
   },
-  180979: ($0, $1, $2) => {
-    Module.onProfileReview($0, $1, $2);
+  181155: ($0, $1, $2, $3) => {
+    Module.onProfileReview($0, $1, $2, $3);
   },
-  181019: $0 => {
+  181199: $0 => {
     Module.onProfileReviewEnd($0);
   },
-  181054: () => {
+  181234: () => {
     Module.onProfileReview(-1, 0);
   },
-  181089: $0 => {
+  181269: $0 => {
     if (typeof Module.onReplayOperationWarning === "function") {
       Module.onReplayOperationWarning($0);
     }
   },
-  181193: $0 => js_file_size($0),
-  181220: ($0, $1, $2, $3) => {
+  181373: $0 => js_file_size($0),
+  181400: ($0, $1, $2, $3) => {
     js_read_data($0, $1, $2, $3);
   },
-  181252: $0 => {
+  181432: $0 => {
     var str = UTF8ToString($0) + "\n\n" + "Abort/Retry/Ignore/AlwaysIgnore? [ariA] :";
     var reply = window.prompt(str, "i");
     if (reply === null) {
@@ -572,7 +572,7 @@ var ASM_CONSTS = {
     }
     return allocate(intArrayFromString(reply), "i8", ALLOC_NORMAL);
   },
-  181477: () => {
+  181657: () => {
     if (typeof (AudioContext) !== "undefined") {
       return true;
     } else if (typeof (webkitAudioContext) !== "undefined") {
@@ -580,7 +580,7 @@ var ASM_CONSTS = {
     }
     return false;
   },
-  181624: () => {
+  181804: () => {
     if ((typeof (navigator.mediaDevices) !== "undefined") && (typeof (navigator.mediaDevices.getUserMedia) !== "undefined")) {
       return true;
     } else if (typeof (navigator.webkitGetUserMedia) !== "undefined") {
@@ -588,7 +588,7 @@ var ASM_CONSTS = {
     }
     return false;
   },
-  181858: $0 => {
+  182038: $0 => {
     if (typeof (Module["SDL2"]) === "undefined") {
       Module["SDL2"] = {};
     }
@@ -612,11 +612,11 @@ var ASM_CONSTS = {
     }
     return SDL2.audioContext === undefined ? -1 : 0;
   },
-  182410: () => {
+  182590: () => {
     var SDL2 = Module["SDL2"];
     return SDL2.audioContext.sampleRate;
   },
-  182478: ($0, $1, $2, $3) => {
+  182658: ($0, $1, $2, $3) => {
     var SDL2 = Module["SDL2"];
     var have_microphone = function(stream) {
       if (SDL2.capture.silenceTimer !== undefined) {
@@ -658,7 +658,7 @@ var ASM_CONSTS = {
       }, have_microphone, no_microphone);
     }
   },
-  184171: ($0, $1, $2, $3) => {
+  184351: ($0, $1, $2, $3) => {
     var SDL2 = Module["SDL2"];
     SDL2.audio.scriptProcessorNode = SDL2.audioContext["createScriptProcessor"]($1, 0, $0);
     SDL2.audio.scriptProcessorNode["onaudioprocess"] = function(e) {
@@ -690,7 +690,7 @@ var ASM_CONSTS = {
       SDL2.audio.silenceTimer = setInterval(silence_callback, ($1 / SDL2.audioContext.sampleRate) * 1e3);
     }
   },
-  185346: ($0, $1) => {
+  185526: ($0, $1) => {
     var SDL2 = Module["SDL2"];
     var numChannels = SDL2.capture.currentCaptureBuffer.numberOfChannels;
     for (var c = 0; c < numChannels; ++c) {
@@ -709,7 +709,7 @@ var ASM_CONSTS = {
       }
     }
   },
-  185951: ($0, $1) => {
+  186131: ($0, $1) => {
     var SDL2 = Module["SDL2"];
     var buf = $0 >>> 2;
     var numChannels = SDL2.audio.currentOutputBuffer["numberOfChannels"];
@@ -723,7 +723,7 @@ var ASM_CONSTS = {
       }
     }
   },
-  186440: $0 => {
+  186620: $0 => {
     var SDL2 = Module["SDL2"];
     if ($0) {
       if (SDL2.capture.silenceTimer !== undefined) {
@@ -757,7 +757,7 @@ var ASM_CONSTS = {
       SDL2.audioContext = undefined;
     }
   },
-  187446: ($0, $1, $2) => {
+  187626: ($0, $1, $2) => {
     var w = $0;
     var h = $1;
     var pixels = $2;
@@ -828,7 +828,7 @@ var ASM_CONSTS = {
     }
     SDL2.ctx.putImageData(SDL2.image, 0, 0);
   },
-  188914: ($0, $1, $2, $3, $4) => {
+  189094: ($0, $1, $2, $3, $4) => {
     var w = $0;
     var h = $1;
     var hot_x = $2;
@@ -865,18 +865,18 @@ var ASM_CONSTS = {
     stringToUTF8(url, urlBuf, url.length + 1);
     return urlBuf;
   },
-  189902: $0 => {
+  190082: $0 => {
     if (Module["canvas"]) {
       Module["canvas"].style["cursor"] = UTF8ToString($0);
     }
   },
-  189985: () => {
+  190165: () => {
     if (Module["canvas"]) {
       Module["canvas"].style["cursor"] = "none";
     }
   },
-  190054: () => window.innerWidth,
-  190084: () => window.innerHeight
+  190234: () => window.innerWidth,
+  190264: () => window.innerHeight
 };
 
 function openbw_audio_init_js() {

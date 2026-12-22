@@ -101,8 +101,8 @@
 +		if (ui.review) {
 +			if (ui.review->trial) {
 +				EM_ASM({
-+					Module.onProfileReview($0, $1, $2);
-+				}, ui.review->index, ui.review->trial->st.current_frame, int(ui.review->testing_probe));
++					Module.onProfileReview($0, $1, $2, $3);
++				}, ui.review->index, ui.review->trial->st.current_frame, int(ui.review->testing_probe), int(ui.review->testing_addon));
 +			}
 +			return;
 +		}
@@ -183,7 +183,7 @@
  						else break;
  						playback_step_accumulator -= replay_frame_interval;
  						if (i % 4 == 3 && clock.now() - now >= max_main_loop_work_time) break;
-@@ -720,6 +791,12 @@
+@@ -720,6 +791,14 @@
  		return m->ui.first_unresolved_frame;
  	case 10:
  		return m->ui.matched_profiles;
@@ -193,10 +193,12 @@
 +		return m->ui.review ? 1 : 0;
 +	case 13:
 +		return (m->ui.selected_classic_rules & bwgame::probe_range) ? 1 : 0;
++	case 14:
++		return (m->ui.selected_classic_rules & bwgame::addon_queue) ? 1 : 0;
  #endif
  	default:
  		return 0;
-@@ -727,6 +804,12 @@
+@@ -727,6 +806,12 @@
  }
  
  extern "C" void replay_set_value(int index, double value) {

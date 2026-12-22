@@ -1,8 +1,12 @@
-# STL 老录像兼容性 · 2026-12-21
+# STL 老录像兼容性
 
 [项目首页](Readme.md) · [GitHub Pages 最新版](https://orua.github.io/stl-rep/) · [网页播放器](https://cnstl.cn/stlrep/index.html) · [命令行工具](tools/replay-cli/README.md)
 
-## 已修复的问题
+## 1.5.35–1.5.38 · 2026-12-22
+
+[中英文升级日志与抽测结果 · Release notes and regression checks](UPDATES.md)
+
+## 1.5.34 及更早版本 · 2026-12-21
 
 | Bug 表现 | 修复结果 |
 | --- | --- |

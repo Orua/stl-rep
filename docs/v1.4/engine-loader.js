@@ -23,7 +23,9 @@ function initialize_replay_engine(format, factory) {
             printErr: console.error,
             setWindowTitle: function() { document.title = window.OPENBW_WINDOW_TITLE || "StarCraft Replay Viewer"; },
             locateFile: function(name) {
-                return "v1.4/" + (format === "remastered" ? "remastered/" : "") + name + (format === "remastered" ? "?ver=1.5.34" : "?ver=1.5.34");
+                return format === "remastered"
+                    ? "v1.4/remastered/" + name + "?ver=1.5.38"
+                    : "v1.4/" + name + "?ver=1.5.38";
             },
             onProfileReview: show_profile_review,
             onProfileReviewEnd: finish_profile_review,
@@ -47,7 +49,7 @@ function get_remastered_factory() {
     if (!remasteredFactoryPromise) {
         remasteredFactoryPromise = new Promise(function(resolve, reject) {
             var script = document.createElement("script");
-            script.src = "v1.4/remastered/openbw.js?ver=1.5.34";
+            script.src = "v1.4/remastered/openbw.js?ver=1.5.38";
             script.onload = function() { resolve(createRemasteredReplayEngine); };
             script.onerror = function() { reject(new Error("无法加载重制版录像引擎")); };
             document.head.appendChild(script);
@@ -150,6 +152,7 @@ function update_replay_version_note(id) {
     if (profile && (classicReplayHasWarning || _replay_get_value(9) >= 0)) parts.push("部分匹配");
     else if (profile && _replay_get_value(11)) parts.push("已通过整场操作核对");
     if (profile && _replay_get_value(13)) parts.push("探机制动前判距");
+    if (profile && _replay_get_value(14)) parts.push("旧版附属建筑队列");
     if (hint) parts.push("按日期推测 " + UTF8ToString(hint));
     if (candidates & (candidates - 1)) parts.push("多组规则吻合");
     note.textContent = parts.join(" · ");
@@ -160,11 +163,17 @@ var reviewDialog = document.getElementById("replay-profile-review");
 var reviewProgress = document.getElementById("review-progress");
 var reviewProfiles = ["1.08–1.10", "1.11–1.11b", "1.12–1.14", "1.15.x", "1.16.x"];
 
-function show_profile_review(index, frame, probe) {
+function show_profile_review(index, frame, probe, addonQueue) {
     hold_viewer_main_loop_awake(3000);
     resume_viewer_main_loop();
-    var text = index < 0 ? "正在准备…" : reviewProfiles[index] + (probe ? " · 探机制动前判距" : " 规则") + " · 已核对 " +
-        Math.floor(100 * frame / Math.max(1, _replay_get_value(4))) + "%";
+    var text = "正在准备…";
+    if (index >= 0) {
+        var parts = [reviewProfiles[index] + " 规则"];
+        if (probe) parts.push("探机制动前判距");
+        if (addonQueue) parts.push("旧版附属建筑队列");
+        parts.push("已核对 " + Math.floor(100 * frame / Math.max(1, _replay_get_value(4))) + "%");
+        text = parts.join(" · ");
+    }
     if (reviewProgress.textContent !== text) reviewProgress.textContent = text;
     if (!reviewDialog.open) reviewDialog.showModal();
 }

@@ -20,15 +20,32 @@ diff --git a/engines/classic/actions.h b/engines/classic/actions.h
 diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
 --- a/engines/classic/bwgame.h
 +++ b/engines/classic/bwgame.h
-@@ -244,6 +244,7 @@
+@@ -244,6 +244,15 @@
  	std::array<a_vector<running_trigger>, 8> running_triggers;
  	std::array<int, 12> trigger_wait_timers;
  	std::array<bool, 12> trigger_waiting;
 +	std::array<bool, 256> trigger_switches{};
++	struct casualty_counts {
++		std::array<uint32_t, 233> kills{};
++		std::array<uint32_t, 233> deaths{};
++	};
++	// Only maps with Kills, Deaths or Set Deaths need counter storage in seek snapshots.
++	a_vector<casualty_counts> casualties;
++	uint32_t countdown_seconds = 0;
++	bool countdown_paused = false;
  
  	size_t active_orders_size;
  	size_t active_bullets_size;
-@@ -2536,7 +2537,7 @@
+@@ -352,6 +361,8 @@
+ 	virtual void notify_nuclear_launch_detected(int owner, const unit_t* source_unit = nullptr) {}
+ 	virtual void on_unit_deselect(unit_t* u) {}
+ 
++	virtual void record_classic_replay_loss(unit_t*) {}
++	virtual void before_lethal_damage(const unit_t*) {}
+ 	virtual void on_unit_destroy(unit_t* u) {}
+ 	virtual void on_kill_unit(unit_t* u) {}
+ 
+@@ -2536,7 +2547,7 @@
  		if (tile_pos.y + tile_size.y > game_st.map_tile_height) return false;
  		if (u && !u_flying(u) && !u_grounded_building(u) && !is_reachable(u, xy(int(tile_pos.x * 32), int(tile_pos.y * 32)))) return false;
  
@@ -37,12 +54,10 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  
  		if (unit_is_refinery(unit_type)) {
  			xy gas_placement_size = get_unit_type(UnitTypes::Resource_Vespene_Geyser)->placement_size;
-@@ -8561,6 +8562,17 @@
- 		}
- 
+@@ -8563,6 +8574,17 @@
  		return true;
-+	}
-+
+ 	}
+ 
 +	void set_player_alliances(int owner, const std::array<int, 12>& alliances) {
 +		st.alliances.at(owner) = alliances;
 +		for (unit_t* u : ptr(st.player_units[owner])) {
@@ -52,10 +67,22 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
 +				}
 +			}
 +		}
++	}
++
+ 	bool unit_target_is_enemy(const unit_t* u, const unit_t* target) const {
+ 		int n_owner = target->owner;
+ 		if (n_owner == 11) n_owner = target->sprite->owner;
+@@ -13128,6 +13150,9 @@
  	}
  
- 	bool unit_target_is_enemy(const unit_t* u, const unit_t* target) const {
-@@ -13155,7 +13167,7 @@
+ 	void process_triggers() {
++		if (!st.countdown_paused && st.countdown_seconds && st.current_frame % 16 == 0) {
++			if (--st.countdown_seconds == 0) st.trigger_timer = 0;
++		}
+ 		int timer_step = 42;
+ 
+ 		for (size_t i = 0; i != 12; ++i) {
+@@ -13155,11 +13180,12 @@
  		for (int i : active_players()) {
  			for (auto& rt : st.running_triggers[i]) {
  				if (rt.flags & 8) continue;
@@ -64,7 +91,82 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  				bool execute_now = true;
  				if (~rt.flags & 1) {
  					for (auto& c : t.conditions) {
-@@ -18843,6 +18855,6 @@
+ 						if (c.type == 0) break;
++						if (c.flags & 2) continue;
+ 						if (!test_trigger_condition(c, i)) {
+ 							execute_now = false;
+ 							break;
+@@ -13183,7 +13209,11 @@
+ 			}
+ 			if (winners) {
+ 				for (int p : active_players()) {
+-					if (ets.victory_state[p] == 0) ets.victory_state[p] = 2;
++					// Each trigger pass starts with empty results. A winner may still
++					// own units while another player finishes a waiting trigger.
++					if (ets.victory_state[p] == 0) {
++						ets.victory_state[p] = player_won(p) ? st.players[p].victory_state : 2;
++					}
+ 				}
+ 				int initially_active_count = 0;
+ 				for (auto& v : st.players) {
+@@ -13642,8 +13672,23 @@
+ 		}
+ 	}
+ 
++	// Count only actual casualties. Scripted Kill/Remove, cancellation and
++	// transformation also reach kill_unit(), but must not affect these counters.
++	void record_trigger_casualty(const unit_t* u, int killer) {
++		if (st.casualties.empty() || u_hallucination(u) || ut_turret(u) || unit_dying(u)) return;
++		auto increment = [&](std::array<uint32_t, 233>& counts) {
++			++counts.at(size_t(u->unit_type->id));
++			const auto flags = u->unit_type->group_flags;
++			if (flags & GroupFlags::Men) ++counts[230];
++			else if (flags & GroupFlags::Building) ++counts[231];
++			if (flags & GroupFlags::Factory) ++counts[232];
++		};
++		increment(st.casualties.at(u->owner).deaths);
++		if (killer >= 0 && killer != u->owner && player_slot_active(killer))
++			increment(st.casualties.at(killer).kills);
++	}
++
+ 	void unit_deal_damage(unit_t* u, fp8 damage, unit_t* source_unit, int source_owner, bool reveal_source = true) {
+-		(void)source_owner;
+ 		if (u->hp == 0_fp8) return;
+ 		on_unit_damage(u, source_unit, reveal_source);
+ 		if (damage < u->hp) {
+@@ -13659,10 +13704,13 @@
+ 		} else {
+ 			if (unit_provides_space(u) && !ut_building(u)) {
+ 				for (unit_t* n : loaded_units(u)) {
++					record_trigger_casualty(n, source_owner);
+ 					kill_unit(n);
+ 					// todo: units lost scores
+ 				}
+ 			}
++			before_lethal_damage(u);
++			record_trigger_casualty(u, source_owner);
+ 			u->hp = 0_fp8;
+ 			kill_unit(u);
+ 			// todo: units lost scores
+@@ -13942,7 +13990,7 @@
+ 			spawn(target->sprite->position - xy(2, 2));
+ 			spawn(target->sprite->position + xy(2, 2));
+ 		}
+-		// todo: increment scores and kill count
++		record_trigger_casualty(target, source_unit->owner);
+ 		kill_unit(target);
+ 	}
+ 
+@@ -13970,7 +14018,7 @@
+ 	void consume_unit(unit_t* target, unit_t* source_unit) {
+ 		if (!target || u_invincible(target)) return;
+ 		if (!unit_tech_target_valid(source_unit, get_tech_type(TechTypes::Consume), target)) return;
+-		// todo: scores
++		record_trigger_casualty(target, source_unit->owner);
+ 		kill_unit(target);
+ 		if (!u_hallucination(target)) {
+ 			source_unit->energy = std::min(source_unit->energy + fp8::integer(50), unit_max_energy(source_unit));
+@@ -18843,7 +18891,7 @@
  	bool trigger_count_comparison(const trigger::condition& c, int count) const {
  		if (c.num_n == 0) return count >= c.count_n;
  		else if (c.num_n == 1) return count <= c.count_n;
@@ -72,23 +174,96 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
 +		else if (c.num_n == 10) return count == c.count_n; // CHK Exactly (2 means Switch Set)
  		else return false;
  	}
-@@ -18921,8 +18933,13 @@
+ 
+@@ -18915,14 +18963,63 @@
+ 		return r;
+ 	}
+ 
++	bool trigger_counter_comparison(const trigger::condition& c, uint32_t value) const {
++		uint32_t amount = uint32_t(c.count_n);
++		switch (c.num_n) {
++		case 0: return value >= amount;
++		case 1: return value <= amount;
++		case 10: return value == amount;
++		default: error("unknown trigger comparison %d", c.num_n); return false;
++		}
++	}
++
++	void modify_trigger_counter(uint32_t& counter, int operation, uint32_t value) {
++		switch (operation) {
++		case 7: counter = value; break;
++		case 8: counter += value; break;
++		case 9: counter -= std::min(counter, value); break;
++		default: error("unknown trigger modifier %d", operation);
++		}
++	}
++
+ 	bool test_trigger_condition(const trigger::condition& c, int owner) const {
+ 		switch (c.type) {
++		case 1: // Countdown timer
++			return trigger_counter_comparison(c, st.countdown_seconds);
++		case 4: // Accumulate
++		case 5: // Kills
++		case 15: { // Deaths
++			if (c.group < 0 || c.group == 12 || c.group > 21 || c.unk == 0x4353 ||
++			    (c.type != 4 && c.unit_id > 232))
++				error("unsupported trigger counter group/extension %d", c.group);
++			uint32_t count = 0;
++			for (int p : trigger_players(owner, c.group)) {
++				if (c.type == 4) {
++					if (c.extra_n > 2) error("unknown resource type %d", c.extra_n);
++					if (c.extra_n != 1) count += st.current_minerals[p];
++					if (c.extra_n != 0) count += st.current_gas[p];
++				} else {
++					const auto& scores = st.casualties.at(p);
++					const auto& counters = c.type == 5 ? scores.kills : scores.deaths;
++					if (c.unit_id == 229) count += counters[230] + counters[231];
++					else count += counters.at(c.unit_id);
++				}
++			}
++			return trigger_counter_comparison(c, count);
++		}
++		case 23: // Never
++			return false;
+ 		case 2: // command
  			return trigger_count_comparison(c, trigger_command_count(st, owner, c.group, c.unit_id, c.num_n != 1));
  		case 3: // bring
  			return trigger_count_comparison(c, trigger_command_count(trigger_bring_count(st.locations.at(c.location - 1)), owner, c.group, c.unit_id, c.num_n != 1));
+-		case 12: // elapsed time
+-			return trigger_count_comparison(c, st.current_frame);
 +		case 11: // Switch
 +			if (c.num_n == 2) return st.trigger_switches.at(c.extra_n);
 +			if (c.num_n == 3) return !st.trigger_switches.at(c.extra_n);
 +			error("unknown trigger switch condition %d", c.num_n);
 +			return false;
--		case 12: // elapsed time
--			return trigger_count_comparison(c, st.current_frame);
 +		case 12: // Elapsed Time counts game seconds (16 frames at any speed).
 +			return trigger_count_comparison(c, st.current_frame / 16);
  		case 14: // opponents
  			return trigger_count_comparison(c, trigger_opponent_count(owner, c.group));
  		case 22: // always
-@@ -19095,6 +19112,24 @@
+@@ -19018,17 +19115,10 @@
+ 	}
+ 
+ 	bool unit_is_at_elevation_flags(const unit_t* u, int elevation_flags) const {
+-		int ground_height = get_ground_height_at(u->sprite->position);
+-		if (u_flying(u)) {
+-			if (ground_height == 0) return (elevation_flags & 1) == 0;
+-			if (ground_height == 1) return (elevation_flags & 2) == 0;
+-			if (ground_height == 2) return (elevation_flags & 4) == 0;
+-		} else {
+-			if (ground_height == 0) return (elevation_flags & 8) == 0;
+-			if (ground_height == 1) return (elevation_flags & 0x10) == 0;
+-			if (ground_height == 2) return (elevation_flags & 0x20) == 0;
+-		}
+-		return true;
++		// CHK MRGN exclusions use bits 0..2 for ground and 3..5 for air.
++		const int height = get_ground_height_at(u->sprite->position);
++		const int bit = height + (u_flying(u) ? 3 : 0);
++		return !(elevation_flags & (1 << bit));
+ 	}
+ 
+ 	bool trigger_unit_pred(int owner, const unit_t* u, int player, int uid) const {
+@@ -19095,6 +19185,37 @@
  			st.trigger_wait_timers[owner] = a.time_n;
  			ra.flags |= 1;
  			return false;
@@ -110,21 +285,120 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
 +			}
 +			return true;
 +		}
++		case 14: // Set countdown timer
++			modify_trigger_counter(st.countdown_seconds, a.num_n, uint32_t(a.time_n));
++			return true;
++		case 54: // Pause timer
++		case 55: // Unpause timer
++			st.countdown_paused = a.type == 54;
++			return true;
++		case 45: // Set Deaths
++			if (a.group_n < 0 || a.group_n == 12 || a.group_n > 21 || a.extra_n > 232 || a.extra_n == 229 || a.unk == 0x4353)
++				error("unsupported death counter target %d/%d", a.group_n, a.extra_n);
++			for (int p : trigger_players(owner, a.group_n))
++				modify_trigger_counter(st.casualties.at(p).deaths.at(a.extra_n), a.num_n, uint32_t(a.group2_n));
++			return true;
  		case 15: // ai script
  			switch (a.group2_n) {
  			case 0x3069562b:
-@@ -19124,6 +19159,10 @@
- 			default:
+@@ -19125,6 +19246,10 @@
  				error("unknown ai script");
  			}
-+			return true;
+ 			return true;
 +		case 20: // Leaderboard (Kills)
 +		case 21: // Leaderboard (Points)
 +			// Leaderboard display does not change scores or other simulation state.
- 			return true;
++			return true;
  		case 22: // kill unit
  			for (int p : trigger_players(owner, a.group_n)) {
-@@ -19329,6 +19368,15 @@
+ 				int uid = a.extra_n;
+@@ -19173,47 +19298,50 @@
+ 				}
+ 			}
+ 			return true;
+-		case 25: // remove unit at location
+-			//for (int p : trigger_players(owner, a.group_n)) {
+-			if (true) {
+-				int uid = a.extra_n;
+-				std::function<void(unit_t*)> proc = [&](unit_t* u) {
+-					if (!unit_is_at_elevation_flags(u, st.locations[a.location - 1].elevation_flags)) return;
++		case 23: // Kill Unit at Location
++		case 25: { // Remove Unit at Location
++			const auto& loc = st.locations.at(a.location - 1);
++			const int uid = a.extra_n;
++			int remaining = a.num_n; // Zero selects all matching units.
++			std::function<void(unit_t*)> proc = [&](unit_t* u) {
++				if (!unit_is_at_elevation_flags(u, loc.elevation_flags)) return;
+ 
+-					if (unit_provides_space(u)) {
+-						for (unit_t* n : loaded_units(u)) {
+-							proc(n);
+-						}
++				if (unit_provides_space(u)) {
++					for (unit_t* n : loaded_units(u)) {
++						proc(n);
+ 					}
+-					if (ut_worker(u) && u->worker.powerup) {
+-						proc(u->worker.powerup);
+-					}
+-
+-					if (ut_turret(u)) return;
+-					if (unit_dying(u)) return;
+-					if (ut_powerup(u)) error("trigger remove unit fixme: powerup");
+-					if (!trigger_players_pred(owner, a.group_n, u->owner)) return;
+-					bool ok = false;
+-					if (uid == 229) ok = true;
+-					else if (uid == 230) {
+-						if (u->unit_type->group_flags & GroupFlags::Men) ok = true;
+-					} else if (uid == 231) {
+-						if (u->unit_type->group_flags & GroupFlags::Building) ok = true;
+-					} else if (uid == 232) {
+-						if (u->unit_type->group_flags & GroupFlags::Factory) ok = true;
+-					} else {
+-						if (unit_is(u, (UnitTypes)uid)) ok = true;
+-					}
+-					if (!ok) return;
+-					hide_unit(u);
+-					kill_unit(u);
++				}
++				if (ut_worker(u) && u->worker.powerup) {
++					proc(u->worker.powerup);
++				}
+ 
+-				};
+-				for (unit_t* u : find_units(st.locations.at(a.location - 1).area)) {
+-					proc(u);
++				if (ut_turret(u)) return;
++				if (unit_dying(u)) return;
++				if (a.num_n && !remaining) return;
++				if (!trigger_players_pred(owner, a.group_n, u->owner)) return;
++				bool ok = false;
++				if (uid == 229) ok = true;
++				else if (uid == 230) {
++					if (u->unit_type->group_flags & GroupFlags::Men) ok = true;
++				} else if (uid == 231) {
++					if (u->unit_type->group_flags & GroupFlags::Building) ok = true;
++				} else if (uid == 232) {
++					if (u->unit_type->group_flags & GroupFlags::Factory) ok = true;
++				} else {
++					if (unit_is(u, (UnitTypes)uid)) ok = true;
+ 				}
++				if (!ok) return;
++				if (remaining) --remaining;
++				if (a.type == 25) hide_unit(u);
++				kill_unit(u);
++
++			};
++			for (unit_t* u : find_units(loc.area)) {
++				if (a.num_n && !remaining) break;
++				proc(u);
+ 			}
+ 			return true;
++		}
+ 		case 26: // set resources
+ 			for (int p : trigger_players(owner, a.group_n)) {
+ 				if (p >= 8) continue;
+@@ -19329,6 +19457,15 @@
  				set_unit_resources(u, a.group2_n);
  			}
  			return true;
@@ -140,15 +414,18 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  		default:
  			error("unknown trigger action %d", a.type);
  			return false;
-@@ -20019,6 +20067,7 @@
+@@ -20019,6 +20156,10 @@
  		st.running_triggers = {};
  		st.trigger_wait_timers = {};
  		st.trigger_waiting = {};
 +		st.trigger_switches = {};
++		st.casualties.clear();
++		st.countdown_seconds = 0;
++		st.countdown_paused = false;
  
  		int max_unit_width = 0;
  		int max_unit_height = 0;
-@@ -21291,8 +21340,13 @@
+@@ -21291,8 +21432,13 @@
  					if (std::get<1>(v)) error("map is missing required chunk '%s'", tagstr(tag));
  				} else {
  					if (!tag_funcs[tag]) error("tag '%s' is missing a function", tagstr(tag));
@@ -164,7 +441,7 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  					}
  				}
  			}
-@@ -21324,22 +21378,24 @@
+@@ -21324,22 +21470,24 @@
  			}
  		};
  		tag_funcs["STR "] = [&](data_reader_le r) {
@@ -185,7 +462,6 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
 -					game_st.map_strings[i] = a_string(b, (char*)t.ptr - b - 1);
 -				} else {
 -					game_st.map_strings[i] = "<invalid string offset>";
--				}
 +				if (offset < start.left()) {
 +					const auto* first = start.ptr + offset;
 +					const auto* end = start.ptr + start.left();
@@ -194,14 +470,39 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
 +						game_st.map_strings[i] = a_string(reinterpret_cast<const char*>(first), terminator - first);
 +						continue;
 +					}
-+				}
+ 				}
 +				game_st.map_strings[i] = "<invalid string offset>";
  			}
  		};
  		tag_funcs["SPRP"] = [&](data_reader_le r) {
-@@ -21778,13 +21834,14 @@
+@@ -21766,8 +21914,8 @@
+ 					a.type = r.get<uint8_t>();
+ 					a.num_n = r.get<uint8_t>();
+ 					a.flags = r.get<uint8_t>();
+-					a.unk = r.get<uint16_t>();
+ 					r.get<uint8_t>(); // padding
++					a.unk = r.get<uint16_t>(); // extended mask marker
  				}
- 				if (!enabled_for_any) game_st.triggers.pop_back();
+ 				t.execution_flags = r.get<uint32_t>();
+ 
+@@ -21776,15 +21924,28 @@
+ 					t.enabled[i] = r.get<uint8_t>() != 0;
+ 					if (!enabled_for_any && t.enabled[i]) enabled_for_any = true;
+ 				}
+-				if (!enabled_for_any) game_st.triggers.pop_back();
++				if (!enabled_for_any) {
++					game_st.triggers.pop_back();
++				} else if (st.casualties.empty()) {
++					for (const auto& c : t.conditions) {
++						if (!c.type) break;
++						if (c.type == 5 || c.type == 15) st.casualties.resize(st.players.size());
++					}
++					for (const auto& a : t.actions) {
++						if (a.flags & 2) continue;
++						if (!a.type) break;
++						if (a.type == 45) st.casualties.resize(st.players.size());
++					}
++				}
  			}
 -			for (auto& t : game_st.triggers) {
 +			for (size_t trigger_index = 0; trigger_index != game_st.triggers.size(); ++trigger_index) {
@@ -216,6 +517,34 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  					rt.flags = t.execution_flags;
  				}
  			}
+@@ -21811,6 +21972,9 @@
+ 			{"VCOD", true}
+ 		});
+ 
++		// The setup callback replaces the map's slot types and races with the
++		// players' final choices. Keep the original SIDE and OWNR for UMS starts.
++		const auto map_slots = st.players;
+ 		reset();
+ 
+ 		for (size_t i = 0; i != 12; ++i) {
+@@ -21839,6 +22003,17 @@
+ 		}
+ 
+ 		use_map_settings = setup_info.victory_condition == 0 && setup_info.tournament_mode == 0 && setup_info.starting_units == 0;
++		if (use_map_settings && setup_f) {
++			// User-selectable human slots get a starting base and workers. Fixed
++			// races use preplaced units, even if the replay's start mask is stale.
++			for (size_t i = 0; i < 8; ++i) {
++				if (map_slots[i].controller != player_t::controller_open ||
++				    st.players[i].controller != player_t::controller_occupied) continue;
++				const int side = int(map_slots[i].race);
++				if (side == 5 || (side >= 0 && side <= 2))
++					setup_info.create_melee_units_for_player[i] = side == 5;
++			}
++		}
+ 
+ 		if (version == 59 || version == 63) {
+ 			if (use_map_settings) {
 diff --git a/engines/classic/game_types.h b/engines/classic/game_types.h
 --- a/engines/classic/game_types.h
 +++ b/engines/classic/game_types.h

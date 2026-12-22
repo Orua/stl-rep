@@ -520,6 +520,8 @@ function schedule_static_repaint_if_needed(delays) {
 function pause_viewer_main_loop_if_idle(state) {
 	if (viewerMainLoopPausedForIdle) return;
 	if (!state || !state.hasReplay || !state.windowActive) return;
+	// The visible frame stands still while the classic engine tests other rules.
+	if (activeReplayEngine === "classic" && _replay_get_value(12)) return;
 	if (state.advancingFrames || state.isCatchingUp) return;
 	if (viewerPointerInteractionActive) return;
 	if (Date.now() < viewerInteractionHoldUntil) return;
@@ -1716,7 +1718,7 @@ function js_post_main_loop() {
 	}
 	if (embeddedReplayConfig.enabled && embeddedReplayState.currentGameKey && !embeddedReplayState.loadingReplay && !embeddedReplayState.advanceScheduled && !document.body.classList.contains('pregame-active')) {
 		var endFrame = _replay_get_value(4);
-		if (endFrame > 0 && frame >= endFrame) {
+		if (endFrame > 0 && frame >= endFrame && !reviewDialog.open && !document.getElementById("replay-operation-warning").open) {
 			schedule_embedded_advance_for_current_replay(1000);
 		}
 	}

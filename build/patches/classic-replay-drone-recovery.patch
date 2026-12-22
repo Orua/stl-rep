@@ -1,7 +1,107 @@
 diff --git a/engines/classic/actions.h b/engines/classic/actions.h
 --- a/engines/classic/actions.h
 +++ b/engines/classic/actions.h
-@@ -365,6 +365,8 @@
+@@ -18,7 +18,9 @@
+ 	int next_action_frame = 0;
+ 
+ 	std::array<static_vector<unit_t*, 12>, 8> selection{};
+-	std::array<std::array<static_vector<unit_id, 12>, 10>, 8> control_groups{};
++	// 0-9 are hotkeys. 10-17 hold the player's recent selections for Alt-click.
++	std::array<std::array<static_vector<unit_id, 12>, 18>, 8> control_groups{};
++	std::array<std::array<uint16_t, 8>, 8> recent_group_stamps{};
+ };
+ 
+ static inline action_state copy_state(const action_state& action_st, const state& source_st, const state& dest_st) {
+@@ -33,6 +35,7 @@
+ 		}
+ 	}
+ 	r.control_groups = action_st.control_groups;
++	r.recent_group_stamps = action_st.recent_group_stamps;
+ 	return r;
+ }
+ 
+@@ -264,6 +267,23 @@
+ 		return retval;
+ 	}
+ 
++	void record_recent_group(int owner) {
++		auto& stamps = action_st.recent_group_stamps.at(owner);
++		// Equal command frames keep the higher slot. No stamp is older
++		// than 0xffff if every slot has that value; never index past the row.
++		size_t slot = stamps.size();
++		uint16_t oldest = 0xffff;
++		for (size_t i = stamps.size(); i-- > 0;) {
++			if (stamps[i] < oldest) {
++				oldest = stamps[i];
++				slot = i;
++			}
++		}
++		if (slot == stamps.size()) return;
++		action_control_group(owner, 10 + slot, 0);
++		stamps[slot] = uint16_t(st.current_frame);
++	}
++
+ 	template<typename units_T>
+ 	bool action_select(int owner, units_T&& units) {
+ 		auto& selection = action_st.selection.at(owner);
+@@ -280,6 +300,7 @@
+ 				}
+ 			}
+ 		}
++		if (selection.size() > 1) record_recent_group(owner);
+ 		return retval;
+ 	}
+ 
+@@ -303,6 +324,7 @@
+ 				}
+ 			}
+ 		}
++		if (selection.size() > 1) record_recent_group(owner);
+ 		return retval;
+ 	}
+ 
+@@ -312,10 +334,12 @@
+ 
+ 	template<typename units_T>
+ 	bool action_deselect(int owner, units_T&& units) {
++		bool resolved = false;
+ 		auto& selection = action_st.selection.at(owner);
+ 		bool retval = false;
+ 		for (unit_t* u : units) {
+ 			if (u) {
++				resolved = true;
+ 				auto i = std::find(selection.begin(), selection.end(), u);
+ 				if (i != selection.end()) {
+ 					selection.erase(i);
+@@ -323,6 +347,7 @@
+ 				}
+ 			}
+ 		}
++		if (resolved && selection.size() > 1) record_recent_group(owner);
+ 		return retval;
+ 	}
+ 
+@@ -330,12 +355,18 @@
+ 		return action_deselect(owner, std::array<unit_t*, 1>{u});
+ 	}
+ 
++	virtual bool use_legacy_addon_queue() { return false; }
++
+ 	bool action_train(int owner, const unit_type_t* unit_type) {
+ 		unit_t* u = get_single_selected_unit(owner);
+ 		if (!u) return false;
+ 		if (u->owner != owner) return false;
+ 		if (!unit_can_build(u, unit_type)) return false;
+-		if (unit_type->id > UnitTypes::Spell_Disruption_Web) return false;
++		if (unit_type->id > UnitTypes::Spell_Disruption_Web) {
++			if (unit_type->id != UnitTypes::Terran_Comsat_Station &&
++			    unit_type->id != UnitTypes::Terran_Machine_Shop) return false;
++			if (!use_legacy_addon_queue()) return false;
++		}
+ 		if (!build_queue_push(u, unit_type)) return false;
+ 		set_secondary_order(u, get_order_type(Orders::Train));
+ 		return true;
+@@ -365,6 +396,8 @@
  		return true;
  	}
  
@@ -10,7 +110,7 @@ diff --git a/engines/classic/actions.h b/engines/classic/actions.h
  	bool action_default_order(int owner, xy pos, unit_t* target, const unit_type_t* target_unit_type, bool queue) {
  		if (!is_in_map_bounds(pos)) return false;
  		if (target) target_unit_type = nullptr;
-@@ -384,6 +386,10 @@
+@@ -384,6 +417,10 @@
  		bool retval = false;
  		for (unit_t* u : selected_units(owner)) {
  			const order_type_t* order = get_default_order(default_action(u), u, pos, target, target_unit_type);
@@ -21,19 +121,38 @@ diff --git a/engines/classic/actions.h b/engines/classic/actions.h
  			if (order) {
  				if (order->id == Orders::RallyPointUnit) {
  					if (unit_is_factory(u)) {
-@@ -578,8 +584,11 @@
+@@ -578,8 +615,11 @@
  		return true;
  	}
  
 +	virtual void on_group_add() {}
 +
  	bool action_control_group(int owner, size_t group_n, int subaction) {
- 		if (group_n >= 10) return false;
+-		if (group_n >= 10) return false;
++		if (group_n >= action_st.control_groups.at(owner).size()) return false;
 +		if (subaction == 2) on_group_add();
  		bool retval = false;
  		if (subaction == 1) {
  			auto& group = action_st.control_groups.at(owner).at(group_n);
-@@ -994,6 +1003,12 @@
+@@ -597,6 +637,8 @@
+ 						--i;
+ 					}
+ 				}
++				if (group_n < 10) record_recent_group(owner);
++				else action_st.recent_group_stamps.at(owner).at(group_n - 10) = uint16_t(st.current_frame);
+ 			}
+ 		} else if (subaction == 0 || subaction == 2) {
+ 			auto& group = action_st.control_groups.at(owner).at(group_n);
+@@ -622,7 +664,7 @@
+ 						if (i == group.end()) {
+ 							if (group.size() == 12) {
+ 								// original buffer overflow bug
+-								if (group_n != 9) {
++								if (group_n + 1 < action_st.control_groups.at(owner).size()) {
+ 									auto& next_group = action_st.control_groups.at(owner).at(group_n + 1);
+ 									if (next_group.empty()) next_group.push_back(uid);
+ 									else next_group[0] = uid;
+@@ -994,6 +1036,12 @@
  		return true;
  	}
  
@@ -46,7 +165,7 @@ diff --git a/engines/classic/actions.h b/engines/classic/actions.h
  	template<typename reader_T>
  	bool read_action_select(int owner, reader_T&& r) {
  		size_t n = r.template get<uint8_t>();
-@@ -1001,7 +1016,9 @@
+@@ -1001,7 +1049,9 @@
  		static_vector<unit_t*, 12> units;
  		for (size_t i = 0; i != n; ++i) {
  			auto uid = unit_id(r.template get<uint16_t>());
@@ -57,7 +176,7 @@ diff --git a/engines/classic/actions.h b/engines/classic/actions.h
  		}
  		return action_select(owner, units);
  	}
-@@ -1013,7 +1030,9 @@
+@@ -1013,7 +1063,9 @@
  		static_vector<unit_t*, 12> units;
  		for (size_t i = 0; i != n; ++i) {
  			auto uid = unit_id(r.template get<uint16_t>());
@@ -68,18 +187,29 @@ diff --git a/engines/classic/actions.h b/engines/classic/actions.h
  		}
  		return action_shift_select(owner, units);
  	}
+@@ -1096,7 +1148,6 @@
+ 	bool read_action_control_group(int owner, reader_T&& r) {
+ 		int subaction = r.template get<uint8_t>();
+ 		size_t group_n = r.template get<uint8_t>();
+-		if (group_n > 10) return false;
+ 		return action_control_group(owner, group_n, subaction);
+ 	}
+ 
+@@ -1446,6 +1497,10 @@
+ 		return read_action(owner, r);
+ 	}
+ 
++	bool has_frame_actions(const a_vector<uint8_t>& buffer) const {
++		return action_st.actions_data_position < buffer.size() && action_st.next_action_frame == st.current_frame;
++	}
++
+ 	void execute_actions(uint8_t* actions_data_begin, uint8_t* actions_data_end) {
+ 		if (st.current_frame != action_st.next_action_frame) return;
+ 		while (action_st.actions_data_position != size_t(actions_data_end - actions_data_begin)) {
 diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
 --- a/engines/classic/bwgame.h
 +++ b/engines/classic/bwgame.h
-@@ -353,6 +353,7 @@
- 	virtual void notify_nuclear_launch_detected(int owner, const unit_t* source_unit = nullptr) {}
- 	virtual void on_unit_deselect(unit_t* u) {}
- 
-+	virtual void record_classic_replay_loss(unit_t*) {}
- 	virtual void on_unit_destroy(unit_t* u) {}
- 	virtual void on_kill_unit(unit_t* u) {}
- 
-@@ -2389,8 +2390,9 @@
+@@ -2399,8 +2399,9 @@
  				morph_unit(u, get_unit_type(UnitTypes::Zerg_Drone));
  				finish_building_unit(u);
  				complete_unit(u);
@@ -91,7 +221,16 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  				set_queued_order(u, false, u->unit_type->return_to_idle, {});
  				set_unit_hp(u, prev_hp);
  				remove_creep_provider(build_type, u->sprite->position, false);
-@@ -6408,6 +6410,26 @@
+@@ -6153,7 +6154,7 @@
+ 	}
+ 
+ 	void order_NukePaint(unit_t* u) {
+-		if (u->order_target.unit) set_unit_order(u, get_order_type(Orders::NukeUnit), u);
++		if (u->order_target.unit) set_unit_order(u, get_order_type(Orders::NukeUnit), u->order_target.unit);
+ 		else set_unit_order(u, get_order_type(Orders::CastNuclearStrike), u->order_target.pos);
+ 	}
+ 
+@@ -6418,6 +6419,26 @@
  		order_done(u);
  	}
  
@@ -118,7 +257,7 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  	void order_DroneStartBuild(unit_t* u) {
  		set_unit_order(u, get_order_type(Orders::DroneLand), u->order_target.pos);
  		queue_order_back(u, get_order_type(Orders::DroneBuild), u->order_target.pos);
-@@ -6470,13 +6492,13 @@
+@@ -6480,13 +6501,13 @@
  						move_unit(u, u->order_target.pos);
  					} else {
  						if (u->sprite->images.back().modifier == 10) u->sprite->images.back().offset.y = 7;
@@ -134,7 +273,7 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  				}
  				u_unset_status_flag(u, unit_t::status_flag_order_not_interruptible);
  				order_done(u);
-@@ -6488,6 +6510,18 @@
+@@ -6498,6 +6519,18 @@
  		if (u->build_queue.empty()) error("order_DroneBuild: empty build queue");
  		const unit_type_t* build_type = u->build_queue.front();
  		auto done = [&]() {
@@ -153,7 +292,7 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  			if (u->sprite->images.back().modifier == 10) u->sprite->images.back().offset.y = 7;
  			queue_order_front(u, get_order_type(Orders::ResetCollision), {});
  			u_unset_status_flag(u, unit_t::status_flag_order_not_interruptible);
-@@ -6627,6 +6661,8 @@
+@@ -6637,6 +6670,8 @@
  		}
  		if (u->order_state == 2) {
  			if (is_facing_next_target_waypoint(u)) {
@@ -162,7 +301,7 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  				sprite_run_anim(u->sprite, iscript_anims::Burrow);
  				u->order_state = 3;
  				play_sound(16, u);
-@@ -6970,7 +7006,10 @@
+@@ -6980,7 +7015,10 @@
  			if (u->order_state == 2 && u_movement_flag(u, 2)) return;
  			int d = 70;
  			if (unit_is(build_type, UnitTypes::Protoss_Assimilator)) d += 18;
@@ -174,7 +313,7 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  				if (u->order_state == 1) {
  					stop_unit(u);
  					set_next_target_waypoint(u, u->move_target.pos);
-@@ -7928,7 +7967,7 @@
+@@ -7938,7 +7976,7 @@
  			order_DroneLand(u);
  			break;
  		case Orders::DroneLiftOff:
@@ -183,7 +322,17 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
  			break;
  		case Orders::LiftingOff:
  			order_LiftingOff(u);
-@@ -16241,6 +16280,7 @@
+@@ -14177,7 +14215,8 @@
+ 			if (b->weapon_type->id == WeaponTypes::Subterranean_Spines) {
+ 				for (unit_t* target : find_units(square_at(b->sprite->position, b->weapon_type->outer_splash_radius))) {
+ 					if (target == b->bullet_owner_unit) continue;
+-					if (target->owner == b->owner) continue;
++					// Lurker spines can hit the ordered target, but not other units of the attacker.
++					if (target->owner == b->owner && target != b->bullet_target) continue;
+ 					if (!weapon_can_target_unit(b->weapon_type, target)) continue;
+ 					if (unit_distance_to(target, b->sprite->position) > b->weapon_type->inner_splash_radius) continue;
+ 					if (b->bullet_owner_unit) {
+@@ -16277,6 +16316,7 @@
  				set_secondary_order(u, get_order_type(Orders::Nothing));
  				drop_carried_items(u);
  				on_unit_deselect(u);
@@ -194,13 +343,13 @@ diff --git a/engines/classic/bwgame.h b/engines/classic/bwgame.h
 diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 --- a/engines/classic/replay.h
 +++ b/engines/classic/replay.h
-@@ -89,7 +89,573 @@
+@@ -89,7 +89,644 @@
  	int game_type = 0;
  };
  
 +// A saved command turn is immutable. Both projections use the same initial
 +// state, player orders, map and RNG stream. Only the candidate gameplay rules differ.
-+enum classic_rule { drone_lift = 1, early_burrow = 2, explicit_rally_only = 4, queued_lift = 8, probe_range = 16 };
++enum classic_rule { drone_lift = 1, early_burrow = 2, explicit_rally_only = 4, queued_lift = 8, probe_range = 16, addon_queue = 32 };
 +
 +struct classic_profile {
 +	const char* name;
@@ -279,9 +428,11 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +		auto& entry = samples[(frame / 5) % samples.size()];
 +		entry.frame = frame;
 +		entry.tags.clear();
-+		for (int i = 0; i < 8; ++i) {
-+			if (sim.st.players[i].controller != player_t::controller_occupied) continue;
++		// A single click can target a visible abandoned building as well.
++		for (int i = 0; i < 12; ++i) {
++			if (i != 11 && (i >= 8 || sim.st.players[i].controller != player_t::controller_occupied)) continue;
 +			for (auto* u : ptr(sim.st.player_units[i])) {
++				if (i == 11 && (!sim.ut_building(u) || sim.ut_resource(u))) continue;
 +				if (u->sprite && !sim.us_hidden(u) && !sim.unit_dying(u) && u->hp.raw_value > 0) {
 +					int visible = u->sprite->visibility_flags;
 +					if (sim.u_cloaked(u) || sim.u_requires_detector(u)) visible &= u->detected_flags;
@@ -290,8 +441,8 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +			}
 +		}
 +	}
-+	bool contains(int frame, int owner, uint32_t id, size_t count) const {
-+		const int sent = frame - 24;
++	bool contains(int frame, int owner, uint32_t id, size_t count, int latency = 24) const {
++		const int sent = frame - latency;
 +		if (sent < 0 || frame % 5 != 0) return false;
 +		const auto& entry = samples[(sent / 5) % samples.size()];
 +		if (entry.frame != sent) return false;
@@ -304,8 +455,21 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +
 +struct classic_rule_trial final : action_functions {
 +	struct loss { int frame, owner; };
++	// next_frame increments the frame *before* combat. A lethal hit on
++	// the sample frame can precede the normal post-combat snapshot.
++	struct last_visible { int frame, owner, visible; };
++	bool whole_match = false;
++	a_map<uint32_t, last_visible> lethal_samples;
++	void before_lethal_damage(const unit_t* u) override {
++		if (!whole_match || turn != 5 || st.current_frame % 5 != 1) return;
++		if (u->owner >= 8 || st.players[u->owner].controller != player_t::controller_occupied) return;
++		if (!u->sprite || us_hidden(u) || unit_dying(u) || u->hp.raw_value <= 0) return;
++		int visible = u->sprite->visibility_flags;
++		if (u_cloaked(u) || u_requires_detector(u)) visible &= u->detected_flags;
++		lethal_samples[get_unit_id(u).raw_value] = {st.current_frame, int(u->owner), visible};
++	}
 +	struct seen { int frame, owner; uint32_t id; };
-+	struct pending_selection { int frame; uint32_t id; };
++	struct pending_selection { int frame; uint32_t id; int issuer = -1, sample = -1; bool before_damage = false; };
 +	int rules;
 +	int observed = 0;
 +	bool saw_group_add = false;
@@ -327,6 +491,7 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +	}
 +	void on_group_add() override { saw_group_add = true; }
 +	bool keep_probe_range() override { return observe(probe_range); }
++	bool use_legacy_addon_queue() override { return observe(addon_queue); }
 +	bool use_legacy_drone_lift() override { return observe(drone_lift); }
 +	bool use_queued_drone_lift() override { return observe(queued_lift); }
 +	bool use_early_burrow_collision() override { return observe(early_burrow); }
@@ -377,6 +542,25 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +				if (validating) in_transit.push_back({st.current_frame, id.raw_value});
 +				return;
 +			}
++			// For a single click a target can enter vision between latency
++			// samples. Require a live and visible tag on a turn boundary.
++			if (whole_match && turn == 5 && count == 1 && age < 19) {
++				for (int latency : {19, 14}) {
++					if (age < latency && late_samples.contains(st.current_frame, owner, id.raw_value, count, latency)) {
++						in_transit.push_back({st.current_frame, id.raw_value, owner, st.current_frame - latency});
++						return;
++					}
++				}
++			}
++			if (whole_match && turn == 5 && age == 23 && st.current_frame % 5 == 0) {
++				auto hit = lethal_samples.find(id.raw_value);
++				if (hit != lethal_samples.end() && hit->second.frame == st.current_frame - 24 &&
++					it->second.owner == hit->second.owner &&
++					(owner == hit->second.owner || (count == 1 && (hit->second.visible & (1 << owner))))) {
++					in_transit.push_back({st.current_frame, id.raw_value, owner, hit->second.frame, true});
++					return;
++				}
++			}
 +			if (validating && it->second.owner == owner && turn > 3 && turn <= 6 && age <= turn * 4) {
 +				const int before = st.current_frame - turn * 4 - 1;
 +				for (const auto& entry : history) {
@@ -396,13 +580,18 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +		}
 +	}
 +
-+	void run(a_vector<uint8_t>& buf, int end) {
++	void run(a_vector<uint8_t>& buf, int end, bool include_end) {
 +		while (st.current_frame < end) {
 +			remember_units();
 +			execute_actions(buf.data(), buf.data() + buf.size());
 +			if (validating && (first_wrong_owner >= 0 || missing_commands)) return;
 +			if (!validating && missing_commands >= 20 && missing_frames >= 6) return;
 +			state_functions::next_frame();
++		}
++		// A command can be stamped at the declared end. Never step the world past it.
++		if (include_end && has_frame_actions(buf)) {
++			remember_units();
++			execute_actions(buf.data(), buf.data() + buf.size());
 +		}
 +	}
 +};
@@ -521,7 +710,7 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +		state_copier(recovery->world, copy->world)();
 +		copy->actions = copy_state(recovery->actions, recovery->world, copy->world);
 +		classic_rule_trial trial(copy->world, copy->actions, rules, validating);
-+		trial.run(replay_st.actions_data_buffer, end);
++		trial.run(replay_st.actions_data_buffer, end, end == replay_st.end_frame);
 +		return {trial.observed, trial.missing_commands, trial.missing_frames,
 +			trial.first_missing, trial.last_missing_frame, trial.first_wrong_owner,
 +			copy->world.current_frame, trial.turn, trial.saw_group_add, std::move(trial.in_transit)};
@@ -631,10 +820,24 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +	struct profile_review {
 +		int remaining = all_profiles;
 +		int with_probe = all_profiles;
++		int addon_profiles = 0;
 +		bool testing_probe = false;
++		bool testing_addon = false;
++
++		// Prefer the normal queue. Retry from the initial world only after every
++		// applicable regular history failed, including the Probe variants.
++		bool has_candidates() {
++			if (remaining || with_probe) return true;
++			if (!addon_profiles) return false;
++			testing_addon = true;
++			remaining = with_probe = addon_profiles;
++			addon_profiles = 0;
++			return true;
++		}
 +
 +		int rules() const {
-+			return classic_profiles[index].rules | (testing_probe ? probe_range : 0);
++			return classic_profiles[index].rules | (testing_probe ? probe_range : 0) |
++				(testing_addon ? addon_queue : 0);
 +		}
 +		int index = -1;
 +		std::unique_ptr<recovery_checkpoint> copy;
@@ -653,12 +856,15 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +		for (int i = 0; i < profile_count; ++i) {
 +			const int rules = classic_profiles[i].rules;
 +			const bool excluded = saw_group_add && (rules & explicit_rally_only);
++			if (!excluded && (encountered & addon_queue)) review->addon_profiles |= 1 << i;
 +			if (excluded || (!check_delay && !((rules ^ selected_classic_rules) & encountered)))
 +				review->remaining &= ~(1 << i);
-+			if (excluded || !(((rules | probe_range) ^ selected_classic_rules) & encountered))
++			// A delayed click can start review before the first Probe overshoot.
++			// Let the trial prune equivalent Probe variants by actual observation.
++			if (excluded || (!check_delay && !(((rules | probe_range) ^ selected_classic_rules) & encountered)))
 +				review->with_probe &= ~(1 << i);
 +		}
-+		if (!review->remaining && !review->with_probe) review.reset();
++		if (!review->has_candidates()) review.reset();
 +		return bool(review);
 +	}
 +
@@ -678,6 +884,7 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +		copy.actions = copy_state(initial_world->actions, initial_world->world, copy.world);
 +		current.trial = std::make_unique<classic_rule_trial>(copy.world, copy.actions,
 +			current.rules(), true);
++		current.trial->whole_match = true;
 +	}
 +
 +	// Advance a bounded slice so the web viewer can redraw and accept input.
@@ -690,14 +897,23 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +			auto& trial = *current.trial;
 +			const int rules = current.rules();
 +			const int end = trial.st.current_frame + std::min(frames, replay_st.end_frame - trial.st.current_frame);
-+			trial.run(replay_st.actions_data_buffer, end);
++			trial.run(replay_st.actions_data_buffer, end, end == replay_st.end_frame);
 +			const bool failed = trial.missing_commands || trial.first_wrong_owner >= 0 ||
 +				(trial.saw_group_add && (rules & explicit_rally_only));
 +			if (!failed && trial.st.current_frame < replay_st.end_frame) return false;
 +
 +			int same = 0;
 +			for (int i = 0; i < profile_count; ++i) {
-+				if (!((classic_profiles[i].rules ^ rules) & trial.observed & ~probe_range)) same |= 1 << i;
++				if (!((classic_profiles[i].rules ^ rules) & trial.observed & ~(probe_range | addon_queue))) same |= 1 << i;
++			}
++			// A different early history can reach an add-on request that
++			// had not yet executed when the live simulation raised its warning.
++			// Retry only when that request actually reached the queue check.
++			if (!current.testing_addon && (trial.observed & addon_queue)) {
++				for (int i = 0; i < profile_count; ++i) {
++					if (saw_group_add && (classic_profiles[i].rules & explicit_rally_only)) continue;
++					current.addon_profiles |= 1 << i;
++				}
 +			}
 +			if (!failed && trial.action_st.actions_data_position == replay_st.actions_data_buffer.size()) {
 +				auto fresh = copy_state(initial_world->world);
@@ -723,7 +939,7 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +			if (current.testing_probe || !(trial.observed & probe_range)) current.with_probe &= ~same;
 +			current.trial.reset();
 +			current.copy.reset();
-+			if (!current.remaining && !current.with_probe) review.reset();
++			if (!current.has_candidates()) review.reset();
 +		} catch (const std::exception&) {
 +			review.reset();
 +		}
@@ -749,6 +965,10 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
 +		encountered |= probe_range;
 +		return (selected_classic_rules & probe_range) != 0;
 +	}
++	bool use_legacy_addon_queue() override {
++		encountered |= addon_queue;
++		return (selected_classic_rules & addon_queue) != 0;
++	}
 +	bool use_legacy_drone_lift() override { return choose_classic_rule(drone_lift); }
 +	bool use_early_burrow_collision() override { return choose_classic_rule(early_burrow); }
 +	bool use_explicit_rally_only() override { return choose_classic_rule(explicit_rally_only); }
@@ -768,7 +988,7 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
  	replay_state& replay_st;
  	explicit replay_functions(state& st, action_state& action_st, replay_state& replay_st) : action_functions(st, action_st), replay_st(replay_st) {}
  	
-@@ -237,6 +803,30 @@
+@@ -237,12 +874,38 @@
  		for (size_t i = 0; i != 8; ++i) {
  			st.players[i].color = (int)player_color[i];
  		}
@@ -799,10 +1019,19 @@ diff --git a/engines/classic/replay.h b/engines/classic/replay.h
  	}
  	
  	void next_frame() {
+ 		if (st.current_frame == replay_st.end_frame) error("replay: attempt to play past end");
+-		execute_actions(replay_st.actions_data_buffer.data(), replay_st.actions_data_buffer.data() + replay_st.actions_data_buffer.size());
++		auto& buf = replay_st.actions_data_buffer;
++		execute_actions(buf.data(), buf.data() + buf.size());
+ 		state_functions::next_frame();
++		if (is_done() && has_frame_actions(buf)) execute_actions(buf.data(), buf.data() + buf.size());
+ 	}
+ 	
+ 	bool is_done() {
 diff --git a/ui/gfxtest.cpp b/ui/gfxtest.cpp
 --- a/ui/gfxtest.cpp
 +++ b/ui/gfxtest.cpp
-@@ -726,6 +726,16 @@
+@@ -693,6 +693,16 @@
  		return (double)(uintptr_t)m->ui.replay_st.map_name.data();
  	case 6:
  		return (double)m->ui.replay_frame / m->ui.replay_st.end_frame;

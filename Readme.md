@@ -2,6 +2,14 @@
 
 STL 是中国玩家组织的公益性《星际争霸》业余联赛，已积累二十多年的比赛录像。本项目为 STL 录像库提供中文回放工具，让玩家在浏览器里打开经典版和重制版的 `.rep` 文件，重看过去的比赛。 [打开 STL 录像库](https://cnstl.cn/app/index.html#match/1/replays)
 
+## 1.5.38 录像回放更新 · Replay update
+
+修复潜伏者点攻己方目标时的伤害判定，恢复 Alt 点击调用的最近选择组，并改进旧版探机建造与附属建筑训练的规则匹配。409 份曾出现操作矛盾的录像中，79 份恢复通过。另抽测 324 份原标记正常的录像，新版全部通过。
+
+Lurkers now hit friendly units targeted directly. Alt-click recalls recent selections, and the viewer handles more historical Probe construction and add-on training rules. Of 409 replays with command conflicts, 79 now pass. All 324 replays sampled separately from the previously clean archive also passed.
+
+[中英文升级日志 · Release notes](UPDATES.md) · [网页播放器 · Open the viewer](https://cnstl.cn/stlrep/index.html)
+
 ## 1.5.34 老录像兼容性修复
 
 - **修复两场 2005 年火星十字录像中途失步。** 探机建造时保留制动前的距离判定，两场原先在 20:34 和 31:13 失步的录像均可完整播放。

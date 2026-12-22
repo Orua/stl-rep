@@ -104,9 +104,12 @@ struct Player {
 #ifndef OPENBW_REMASTERED_RUNTIME
 struct SelectionStats {
     struct BufferedSelection {
-        int frame, owner, id, count, killed, destroyed;
+        int frame, owner, id, count, killed, destroyed, sample;
     };
     std::vector<BufferedSelection> buffered;
+    std::vector<bwgame::classic_rule_trial::pending_selection> reviewed_clicks;
+    // Multi-selections are counted per command, including those of spectators.
+    std::array<int, player_slots> observer_commands{};
     int missing_commands = 0;
     int wrong_owner_commands = 0;
     int first_warning_frame = -1;
@@ -122,6 +125,7 @@ struct Result {
     bool early_burrow = false;
     bool explicit_rally = false;
     bool keep_probe = false;
+    bool legacy_addon_queue = false;
 #ifndef OPENBW_REMASTERED_RUNTIME
     const char* date_hint = nullptr;
     const char* match_status = nullptr;
@@ -137,6 +141,9 @@ struct Result {
     int frame_limit = -1;
     size_t pending_action_bytes = 0;
     int action_count = 0;
+#ifdef OPENBW_REMASTERED_RUNTIME
+    int observer_chat_count = 0;
+#endif
     std::vector<Player> players;
     std::vector<std::array<int, 6>> units;
 };
@@ -151,9 +158,122 @@ struct ReplaySimulation : bwgame::replay_functions {
     }();
     int action_count = 0;
 
-#ifndef OPENBW_REMASTERED_RUNTIME
+#ifdef OPENBW_REMASTERED_RUNTIME
+    int observer_chat_count = 0;
+
+    void on_observer_chat() override {
+        ++observer_chat_count;
+        ++action_count;
+    }
+#else
     SelectionStats selections;
     bwgame::classic_selection_samples click_history;
+    // A UMS spectator can select someone else's visible squad. Never infer
+    // this role from a name or a team number. Track the whole game, and
+    // discard the classification on any ownership or control evidence.
+    struct ObserverAudit {
+        struct Tag {
+            uint32_t id;
+            int player, visible;
+        };
+        struct Snapshot {
+            int frame = -1;
+            std::vector<Tag> tags;
+        };
+        std::array<Snapshot, 10> history;
+        std::array<bool, player_slots> participant{};
+        std::array<int, player_slots> verified{};
+        std::array<int, player_slots> foreign{};
+        std::array<uint32_t, 12> group{};
+        int command = -1;
+        size_t size = 0;
+        bool sampling = false;
+
+        void record(ReplaySimulation& sim) {
+            if (sim.replay_st.game_type != 10) return;
+            auto& st = sim.st;
+            for (int p = 0; p < player_slots; ++p) {
+                if (!st.player_units[p].empty() || st.current_minerals[p] || st.current_gas[p])
+                    participant[p] = true;
+            }
+            if (!sampling) return;
+            auto& snapshot = history[st.current_frame % history.size()];
+            snapshot.frame = st.current_frame;
+            snapshot.tags.clear();
+            for (int p = 0; p < player_slots; ++p) {
+                if (st.players[p].controller != bwgame::player_t::controller_occupied) continue;
+                for (auto* u : bwgame::ptr(st.player_units[p])) {
+                    if (!u->sprite || sim.us_hidden(u) || sim.unit_dying(u) || u->hp.raw_value <= 0) continue;
+                    int visible = u->sprite->visibility_flags;
+                    if (sim.u_cloaked(u) || sim.u_requires_detector(u)) visible &= u->detected_flags;
+                    snapshot.tags.push_back({sim.get_unit_id(u).raw_value, p, visible});
+                }
+            }
+        }
+
+        void action(int owner, int opcode) {
+            if (owner < 0 || owner >= player_slots) return;
+            switch (opcode) {
+            case 9: case 10: case 11:  // selection only
+            case 13: case 14:         // vision and alliances
+            case 87: case 88: case 92: // leave, ping and chat
+                break;
+            default:
+                participant[owner] = true;
+            }
+        }
+
+        bool squad(const Snapshot& s, int owner) const {
+            int source = -1;
+            for (size_t i = 0; i < size; ++i) {
+                const auto it = std::find_if(s.tags.begin(), s.tags.end(),
+                    [&](const Tag& t) { return t.id == group[i]; });
+                if (it == s.tags.end() || !(it->visible & (1 << owner)) || it->player == owner)
+                    return false;
+                if (source >= 0 && source != it->player) return false;
+                source = it->player;
+            }
+            return true;
+        }
+
+        void select(ReplaySimulation& sim, int owner, uint32_t id, size_t count) {
+            if (count <= 1 || count > group.size() || owner < 0 || owner >= player_slots ||
+                sim.replay_st.game_type != 10 || participant[owner] ||
+                sim.st.players[owner].controller != bwgame::player_t::controller_occupied) return;
+            if (!sampling) {
+                sampling = true;
+                record(sim);
+            }
+            if (command != sim.action_count) {
+                command = sim.action_count;
+                size = 0;
+            }
+            if (size >= count) return;
+            if (std::find(group.begin(), group.begin() + size, id) != group.begin() + size) {
+                size = count;
+                return;
+            }
+            group[size++] = id;
+            if (size != count || sim.last_wrong_owner != command) return;
+            // All tags must be visible together, with the same actual owner.
+            // Use at most nine frames of evidence, never a per-tag union.
+            const int now = sim.st.current_frame;
+            for (int age = 0; age < int(history.size()) && age <= now; ++age) {
+                const auto& sample = history[(now - age) % history.size()];
+                if (sample.frame == now - age && squad(sample, owner)) {
+                    ++verified[owner];
+                    break;
+                }
+            }
+        }
+        void classify(SelectionStats& stats) const {
+            for (int p = 0; p < player_slots; ++p) {
+                if (participant[p] || verified[p] != foreign[p]) continue;
+                stats.observer_commands[p] = verified[p];
+                stats.wrong_owner_commands -= verified[p];
+            }
+        }
+    } observer;
     bool five_frame_turns = true;
     int last_missing = -1;
     int last_wrong_owner = -1;
@@ -175,10 +295,13 @@ struct ReplaySimulation : bwgame::replay_functions {
         if (unit) {
             if (count > 1 && unit->owner != owner && last_wrong_owner != action_count) {
                 ++selections.wrong_owner_commands;
+                if (owner >= 0 && owner < player_slots) ++observer.foreign[owner];
                 last_wrong_owner = action_count;
             }
+            observer.select(*this, owner, id.raw_value, count);
             return;
         }
+        observer.select(*this, owner, id.raw_value, count);
         if (selection_was_in_transit(id.raw_value)) return;
         // Kill and removal can straddle the viewer's 12-frame grace period.
         // Keep an audit record only when the exact tag was selectable during
@@ -186,10 +309,14 @@ struct ReplaySimulation : bwgame::replay_functions {
         const int death = killed[id.raw_value], removal = destroyed[id.raw_value];
         const int age = st.current_frame - death;
         if (five_frame_turns && age > 12 && age <= 24 && removal >= death &&
-            st.current_frame - removal <= 12 &&
-            click_history.contains(st.current_frame, owner, id.raw_value, count)) {
-            selections.buffered.push_back({st.current_frame, owner, int(id.raw_value), int(count), death, removal});
-            return;
+            st.current_frame - removal <= 12) {
+            for (int latency : {24, 19, 14}) {
+                if (latency != 24 && count != 1) continue;
+                if (age > latency || !click_history.contains(st.current_frame, owner, id.raw_value, count, latency)) continue;
+                selections.buffered.push_back({st.current_frame, owner, int(id.raw_value), int(count), death, removal,
+                    st.current_frame - latency});
+                return;
+            }
         }
         if (st.current_frame - killed[id.raw_value] > 12 && last_missing != action_count) {
             ++selections.missing_commands;
@@ -203,12 +330,16 @@ struct ReplaySimulation : bwgame::replay_functions {
     void on_action(int owner, int opcode) override {
 #ifndef OPENBW_REMASTERED_RUNTIME
         if (st.current_frame % 5) five_frame_turns = false;
+        observer.action(owner, opcode);
 #endif
         ++action_count;
-        // OpenBW consumes Leave Game after a result but leaves the player state alone.
-        if (opcode == 87 && owner >= 0 && owner < player_slots &&
-            st.players[owner].victory_state && ignored_exit_frames[owner] < 0) {
-            ignored_exit_frames[owner] = st.current_frame;
+        // A later trigger pass can clear victory_state after elimination.
+        // Record the actual Leave Game even if the controller has already left.
+        if (opcode == 87 && owner >= 0 && owner < player_slots && ignored_exit_frames[owner] < 0) {
+            const auto& player = st.players[owner];
+            if (player.victory_state || player.controller == bwgame::player_t::controller_user_left) {
+                ignored_exit_frames[owner] = st.current_frame;
+            }
         }
     }
 
@@ -216,10 +347,19 @@ struct ReplaySimulation : bwgame::replay_functions {
         if (outcome >= 3 && slot >= 0 && slot < player_slots) explicit_wins[slot] = true;
     }
 
+    bool can_step(int frame_limit) {
+        if (frame_limit >= 0 && st.current_frame >= frame_limit) return false;
+        if (!is_done()) return true;
+        // Full playback includes commands on the last frame. An explicit
+        // checkpoint at that frame still exposes the pre-command state.
+        return frame_limit < 0 && has_frame_actions(replay_st.actions_data_buffer);
+    }
+
     void step(std::vector<Player>& players) {
         const auto frame = st.current_frame;
 #ifndef OPENBW_REMASTERED_RUNTIME
         if (five_frame_turns) click_history.record(*this);
+        observer.record(*this);
 #endif
         auto& commands = replay_st.actions_data_buffer;
         execute_actions(commands.data(), commands.data() + commands.size());
@@ -233,7 +373,7 @@ struct ReplaySimulation : bwgame::replay_functions {
                 player.dropped = slot.victory_state == 1;
             }
         }
-        bwgame::state_functions::next_frame();
+        if (!is_done()) bwgame::state_functions::next_frame();
         update_players(players);
     }
 
@@ -332,7 +472,7 @@ Result simulate(const fs::path& assets, const fs::path& input, int frame_limit,
 #ifndef OPENBW_REMASTERED_RUNTIME
             const auto initial_players = result.players;
 #endif
-            while (!simulation.is_done() && (frame_limit < 0 || game.st().current_frame < frame_limit)) {
+            while (simulation.can_step(frame_limit)) {
                 simulation.step(result.players);
 #ifndef OPENBW_REMASTERED_RUNTIME
                 if ((simulation.selections.first_warning_frame >= 0 || simulation.selections.wrong_owner_commands) &&
@@ -343,6 +483,7 @@ Result simulate(const fs::path& assets, const fs::path& input, int frame_limit,
                             simulation.selections = {};
                             simulation.five_frame_turns = true;
                             simulation.click_history = {};
+                            simulation.observer = {};
                             simulation.action_count = 0;
                             simulation.last_missing = simulation.last_wrong_owner = -1;
                             simulation.explicit_wins.fill(false);
@@ -361,14 +502,23 @@ Result simulate(const fs::path& assets, const fs::path& input, int frame_limit,
         }
         result.frame = game.st().current_frame;
         result.action_count = simulation.action_count;
-#ifndef OPENBW_REMASTERED_RUNTIME
+#ifdef OPENBW_REMASTERED_RUNTIME
+        result.observer_chat_count = simulation.observer_chat_count;
+#else
         result.legacy_drone_lift = (simulation.selected_classic_rules & bwgame::drone_lift) != 0;
         result.early_burrow = (simulation.selected_classic_rules & bwgame::early_burrow) != 0;
         result.keep_probe = (simulation.selected_classic_rules & bwgame::probe_range) != 0;
+        result.legacy_addon_queue = (simulation.selected_classic_rules & bwgame::addon_queue) != 0;
         result.explicit_rally = (simulation.selected_classic_rules & bwgame::explicit_rally_only) != 0;
         result.in_transit = simulation.confirmed_in_transit.size() + simulation.selections.buffered.size();
         if (simulation.date_hint) result.date_hint = simulation.date_hint->version;
         result.selections = simulation.selections;
+        for (const auto& event : simulation.confirmed_in_transit)
+            if (event.sample >= 0) result.selections.reviewed_clicks.push_back(event);
+        if (result.status == "completed" && frame_limit < 0) {
+            simulation.observer.record(simulation);
+            simulation.observer.classify(result.selections);
+        }
         result.match_status = simulation.match_status();
         result.chosen_profile = simulation.chosen_profile;
         result.matched_profiles = simulation.matched_profiles;
@@ -404,7 +554,9 @@ void print_result(const Result& result, bool include_units) {
     json_string(out, result.error);
     out << ",\"map\":";
     json_string(out, result.map);
-#ifndef OPENBW_REMASTERED_RUNTIME
+#ifdef OPENBW_REMASTERED_RUNTIME
+    out << ",\"observer_chat_count\":" << result.observer_chat_count;
+#else
     if (result.match_status) {
         out << ",\"classic_version\":{\"date_hint\":";
         if (result.date_hint) json_string(out, result.date_hint);
@@ -426,14 +578,40 @@ void print_result(const Result& result, bool include_units) {
         out << ",\"missing_commands\":" << result.selections.missing_commands
             << ",\"wrong_owner_commands\":" << result.selections.wrong_owner_commands;
         if (result.keep_probe) out << ",\"probe_range\":\"before_braking\"";
+        if (result.legacy_addon_queue) out << ",\"addon_queue\":\"legacy\"";
         if (!result.selections.buffered.empty()) {
             out << ",\"buffered_selections\":[";
             bool comma = false;
             for (const auto& v : result.selections.buffered) {
                 if (comma) out << ',';
-                out << "{\"frame\":" << v.frame << ",\"sample\":" << v.frame - 24
+                out << "{\"frame\":" << v.frame << ",\"sample\":" << v.sample
                     << ",\"issuer\":" << v.owner << ",\"tag\":" << v.id << ",\"count\":" << v.count
                     << ",\"killed\":" << v.killed << ",\"removed\":" << v.destroyed << '}';
+                comma = true;
+            }
+            out << ']';
+        }
+        if (!result.selections.reviewed_clicks.empty()) {
+            out << ",\"reviewed_clicks\":[";
+            bool comma = false;
+            for (const auto& v : result.selections.reviewed_clicks) {
+                if (comma) out << ',';
+                out << "{\"frame\":" << v.frame << ",\"sample\":" << v.sample << ",\"issuer\":" << v.issuer
+                    << ",\"tag\":" << v.id << ",\"before_damage\":" << (v.before_damage ? "true" : "false") << '}';
+                comma = true;
+            }
+            out << ']';
+        }
+        int observer_count = 0;
+        for (int n : result.selections.observer_commands) observer_count += n;
+        if (observer_count) {
+            out << ",\"raw_wrong_owner_commands\":" << result.selections.wrong_owner_commands + observer_count
+                << ",\"observer_selections\":[";
+            bool comma = false;
+            for (int p = 0; p < player_slots; ++p) {
+                if (!result.selections.observer_commands[p]) continue;
+                if (comma) out << ',';
+                out << "{\"slot\":" << p << ",\"commands\":" << result.selections.observer_commands[p] << '}';
                 comma = true;
             }
             out << ']';

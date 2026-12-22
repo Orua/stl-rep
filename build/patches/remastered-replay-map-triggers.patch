@@ -1,5 +1,5 @@
 diff --git a/engines/remastered/actions.h b/engines/remastered/actions.h
-index f6b5d9a..152535e 100644
+index 20560dc..b40cae9 100644
 --- a/engines/remastered/actions.h
 +++ b/engines/remastered/actions.h
 @@ -808,14 +808,7 @@ struct action_functions: state_functions {
@@ -18,10 +18,52 @@ index f6b5d9a..152535e 100644
  		return true;
  	}
  
+@@ -1333,6 +1326,8 @@ struct action_functions: state_functions {
+ 		return true;
+ 	}
+ 
++	virtual void on_observer_chat() {}
++
+ 	virtual void on_action(int owner, int action) {
+ 	}
+ 
+@@ -1342,7 +1337,11 @@ struct action_functions: state_functions {
+ 		auto i = std::find(action_st.player_id.begin(), action_st.player_id.end(), player_id);
+ 		if (i == action_st.player_id.end() && player_id >= 128) {
+ 			int action_id = r.template get<uint8_t>();
+-			if (action_id == 92) return read_action_chat(-1, r);
++			if (action_id == 92) {
++				if (!read_action_chat(-1, r)) return false;
++				on_observer_chat();
++				return true;
++			}
+ 			error("execute_action: unsupported observer action %d", action_id);
+ 		}
+ 		if (i == action_st.player_id.end()) error("execute_action: player id %d not found", player_id);
+@@ -1470,6 +1469,10 @@ struct action_functions: state_functions {
+ 		return read_action(owner, r);
+ 	}
+ 
++	bool has_frame_actions(const a_vector<uint8_t>& buffer) const {
++		return action_st.actions_data_position < buffer.size() && action_st.next_action_frame == st.current_frame;
++	}
++
+ 	void execute_actions(uint8_t* actions_data_begin, uint8_t* actions_data_end) {
+ 		if (st.current_frame != action_st.next_action_frame) return;
+ 		while (action_st.actions_data_position != size_t(actions_data_end - actions_data_begin)) {
 diff --git a/engines/remastered/bwgame.h b/engines/remastered/bwgame.h
-index 7bdee43..a45319f 100644
+index 7ef9e2b..9ce98d3 100644
 --- a/engines/remastered/bwgame.h
 +++ b/engines/remastered/bwgame.h
+@@ -6148,7 +6148,7 @@ struct state_functions {
+ 	}
+ 
+ 	void order_NukePaint(unit_t* u) {
+-		if (u->order_target.unit) set_unit_order(u, get_order_type(Orders::NukeUnit), u);
++		if (u->order_target.unit) set_unit_order(u, get_order_type(Orders::NukeUnit), u->order_target.unit);
+ 		else set_unit_order(u, get_order_type(Orders::CastNuclearStrike), u->order_target.pos);
+ 	}
+ 
 @@ -8569,6 +8569,17 @@ struct state_functions {
  		return true;
  	}
@@ -56,3 +98,19 @@ index 7bdee43..a45319f 100644
  		default:
  			error("unknown trigger action %d", a.type);
  			return false;
+diff --git a/engines/remastered/replay.h b/engines/remastered/replay.h
+index 6d626ae..cc7091e 100644
+--- a/engines/remastered/replay.h
++++ b/engines/remastered/replay.h
+@@ -174,8 +174,10 @@ struct replay_functions: action_functions {
+ 	
+ 	void next_frame() {
+ 		if (st.current_frame == replay_st.end_frame) error("replay: attempt to play past end");
+-		execute_actions(replay_st.actions_data_buffer.data(), replay_st.actions_data_buffer.data() + replay_st.actions_data_buffer.size());
++		auto& buf = replay_st.actions_data_buffer;
++		execute_actions(buf.data(), buf.data() + buf.size());
+ 		state_functions::next_frame();
++		if (is_done() && has_frame_actions(buf)) execute_actions(buf.data(), buf.data() + buf.size());
+ 	}
+ 	
+ 	bool is_done() {
