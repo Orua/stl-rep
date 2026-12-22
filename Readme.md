@@ -4,9 +4,9 @@ STL 是中国玩家组织的公益性《星际争霸》业余联赛，已积累�
 
 ## 1.5.38 录像回放更新 · Replay update
 
-修复潜伏者点攻己方目标时的伤害判定，恢复 Alt 点击调用的最近选择组，并改进旧版探机建造与附属建筑训练的规则匹配。409 份曾出现操作矛盾的录像中，79 份恢复通过。另抽测 324 份原标记正常的录像，新版全部通过。
+修复潜伏者点攻己方目标、Alt 点击召回编队、旧版探机建造和附属建筑训练。此次更新也修正了核弹引导、自定义地图触发器、胜负和退场记录，以及终帧指令漏读，减少这些规则与录制时行为不一致引发的失步。
 
-Lurkers now hit friendly units targeted directly. Alt-click recalls recent selections, and the viewer handles more historical Probe construction and add-on training rules. Of 409 replays with command conflicts, 79 now pass. All 324 replays sampled separately from the previously clean archive also passed.
+This update fixes Lurker attacks on explicitly targeted friendly units, Alt-click selection recall, and legacy Probe construction and add-on training rules. It also corrects nuke targeting, custom map triggers, results and departures, and final-frame command handling to keep playback aligned with recorded actions.
 
 [中英文升级日志 · Release notes](UPDATES.md) · [网页播放器 · Open the viewer](https://cnstl.cn/stlrep/index.html)
 

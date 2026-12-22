@@ -1,60 +1,64 @@
 # STL-Rep 升级日志 · Release notes
 
-[中文](#中文) · [English](#english) · [打开播放器 / Open the viewer](https://cnstl.cn/stlrep/index.html)
+[打开播放器 · Open the viewer](https://cnstl.cn/stlrep/index.html)
 
-## 中文
+## 1.5.38 · 2026-12-22
 
-### 1.5.38 · 2026-12-22
+### 潜伏者地刺 · Lurker spines
 
-- **潜伏者地刺**　明确点攻己方单位时，地刺可以命中指定目标。沿线其他己方单位仍然免伤。
-- **最近选择组**　经典录像可还原 Alt 点击调用的 10–17 号自动编队。倒回重播时，选择历史随快照一起恢复。
-- **旧版规则匹配**　早期选兵延迟触发核对时，播放器会保留后续可能用到的探机建造距离规则。试算中遇到旧式附属建筑训练请求时，也会核对对应的训练队列。
+玩家明确点攻己方单位时，地刺现在可以命中该目标。旧版把指定目标也当作沿线的普通己方单位排除，导致伤害和后续战况偏离录像。
 
-409 份能播到结尾但存在操作矛盾的录像中，79 份恢复通过。其中 PvZ 45 份、TvZ 19 份，其余对局 15 份。516 份对照未发现新增异常。仍有 330 份待查。
+Lurker spines now hit a friendly unit when the player explicitly targets it. The old rule filtered out the intended target along with other friendly units in the path, causing damage and later combat to diverge from the replay.
 
-发布前另抽取 200 份随机经典录像、100 份涉及潜伏者的经典录像和 24 份重制版录像，与 1.5.34 对跑。新版 324 份全部通过，胜负和退场帧不变。一场原先被清空的胜方保留了单位和建筑。两场重制版录像补计了观战聊天指令。
+### 最近选择组 · Recent selection groups
 
-### 1.5.37 · 2026-12-22
+经典录像现在会还原 Alt 点击调用的自动编队，倒回重播也会恢复相应的选择历史。此前这些召回指令被忽略，后续命令可能用错单位。
 
-修复地图后续触发器将已获胜玩家再次判负的问题。核对选兵时增加致死伤害前的状态、可见中立建筑和单选目标的可见时刻。命令行工具单列已核实的观战多选，保留原始归属冲突计数。
+Classic replays now restore the automatic groups recalled by Alt-click and preserve their selection history when seeking backward. The viewer previously skipped these recalls, so later commands could act on the wrong units.
 
-### 1.5.36 · 2026-12-22
+### 探机建造与附属建筑训练 · Probe construction and add-on training
 
-修复自定义地图的初始种族、基地和工人生成，以及区域对地面和空中单位的筛选。补充击杀、死亡、资源和倒计时触发器。地图已淘汰玩家时，仍按录像中的真实退出指令核对退场时间。
+延迟到达的选兵指令可能在探机开始建造前触发规则核对。现在仍会尝试制动前判距规则，也会在试算实际遇到旧式雷达站或机械车间训练请求时核对旧队列，避免过早排除符合录像的规则。
 
-### 1.5.35 · 2026-12-22
+A delayed selection can trigger verification before a Probe begins construction. The viewer now keeps the pre-braking range check available and tests the legacy queue if a trial reaches an older Comsat Station or Machine Shop training request. This keeps applicable rules from being discarded too soon.
 
-修复幽灵对单位引导核弹时的目标跟踪、终帧指令遗漏和部分旧版附属建筑训练队列问题。重制版命令行工具计入独立观战聊天。网页暂停跳转时可以继续核对规则，嵌入播放会等待核对或警告处理完再换局。
+### 核弹引导 · Nuclear strike targeting
 
-检查包括终帧、指令消费、退场对账，以及经典版的选兵与归属核验。通过这些检查仍无法证明每一帧都和原客户端一致。
+幽灵对单位引导核弹时，经典版与重制版都会跟踪录制的目标单位。目标移动时，后续引导据此更新落点。
 
-## English
+Both replay engines now keep the recorded unit as the Ghost’s nuclear strike target. The targeting logic follows that unit as it moves, so the strike uses the correct target position.
 
-### 1.5.38 · 2026-12-22
+### 自定义地图 · Custom maps
 
-- **Lurker spines** now hit a friendly unit when the player targets it directly. Other friendly units along the attack path remain unharmed.
-- **Recent selections** restore the eight automatic groups used by Alt-click in classic replays. Seeking backward also restores their history.
-- **Historical rules** remain available when a delayed selection starts verification before a Probe attempts construction. If a trial reaches a legacy add-on training request, the viewer can also check the older queue behavior.
+开局按地图设置分配种族、基地和工人。区域触发器分别筛选地面与空中单位，并补充击杀、死亡、资源和倒计时等条件与动作。避免开局生成错误的单位，或因漏判触发条件而偏离地图脚本。
 
-Of 409 replays that reached the end with command conflicts, 79 now pass, including 45 PvZ games, 19 TvZ games and 15 other matches. No new issues appeared in 516 controls. Another 330 replays still need investigation.
+Custom maps now use their starting race, base and worker settings. Location triggers filter ground and air units separately, and the engine supports additional kill, death, resource and countdown conditions and actions. These rules keep starting units and scripted events aligned with what the map specifies.
 
-We also compared 1.5.38 with 1.5.34 on 200 randomly selected classic replays, 100 classic replays involving Lurkers and 24 Remastered replays. All 324 passed on the new version. Winners and exit frames were unchanged. One winner retained units and buildings that the old version had removed. Two Remastered replays now account for previously omitted observer chat commands.
+### 胜负与退场 · Results and departures
 
-### 1.5.37 · 2026-12-22
+地图后续触发器会保留已经判定的胜方，避免把胜方单位错误地转为中立。退出时间按录制的退出指令核对，避免把地图判负时间当成实际退场时间。
 
-Later map triggers no longer mark a winner as defeated. Selection checks now consider the instant before lethal damage, visible neutral buildings and the timing of single-unit visibility. The CLI reports verified spectator selections separately and retains the raw ownership conflict count.
+Later map triggers now preserve an established victory, preventing the winner’s units from being reassigned to neutral. Departure checks use the recorded leave command so that elimination and departure are tracked at their own times.
 
-### 1.5.36 · 2026-12-22
+### 延迟选兵与观战指令 · Delayed selections and observer commands
 
-Corrected starting races, bases and workers on custom maps, along with location filters for ground and air units. Added support for kill, death, resource and countdown triggers. Exit checks now use the recorded leave command even after a map eliminates a player.
+核对延迟选兵时会查看单位被击杀前的状态、可见中立建筑及单选目标刚进入视野的时刻，避免把当时有效的点击判为失步。命令行将已核实的观战多选单列，并保留原始归属冲突计数。
 
-### 1.5.35 · 2026-12-22
+Delayed selection checks now look at unit state just before lethal damage, visible neutral buildings, and when a single target entered view. This accounts for clicks that were valid when issued. The CLI reports verified observer selections separately and retains the raw ownership conflict count.
 
-Fixed Ghost targeting for nuclear strikes, commands on the final frame and legacy add-on training queues. The Remastered CLI counts standalone observer chat messages. Verification continues during paused seeks, and embedded playback waits for reviews and warnings before advancing.
+### 终帧指令与观战聊天 · Final-frame commands and observer chat
 
-Checks cover final frames, command consumption and exits, plus unit selection and ownership in classic replays. Passing these checks cannot establish frame-by-frame accuracy against the original client.
+完整回放会读完落在最后一帧的指令。重制版命令行也会计入独立的观战聊天记录，避免回放已经结束时，指令核对仍因漏读而失败。
 
-[早期修复记录 / Earlier fixes](replay-compatibility.md)
+Full playback processes commands recorded on the final frame. The Remastered CLI also counts standalone observer chat, preventing command totals from disagreeing merely because these records were skipped.
+
+### 跳转与嵌入播放 · Seeking and embedded playback
+
+暂停时跳转仍可继续核对历史规则。嵌入播放会等核对完成或用户处理警告后再换局，避免画面停住时过早加载下一场。
+
+Historical rule verification now continues during paused seeks. Embedded playback waits for verification or the user’s response to a warning, preventing an early switch to the next replay.
+
+[早期修复记录 · Earlier fixes](replay-compatibility.md)
 
 ## Development notes
 

@@ -2,9 +2,9 @@
 
 [项目首页](Readme.md) · [GitHub Pages 最新版](https://orua.github.io/stl-rep/) · [网页播放器](https://cnstl.cn/stlrep/index.html) · [命令行工具](tools/replay-cli/README.md)
 
-## 1.5.35–1.5.38 · 2026-12-22
+## 1.5.38 · 2026-12-22
 
-[中英文升级日志与抽测结果 · Release notes and regression checks](UPDATES.md)
+[中英文升级日志 · Release notes](UPDATES.md)
 
 ## 1.5.34 及更早版本 · 2026-12-21
 
