@@ -781,7 +781,6 @@ jQuery(document).ready( function($) {
 		handle_modal_open(info.id);
 		populate_replay_info();
 		info.showModal();
-		update_info_tab();
 	});
 	info.querySelector('header button').addEventListener('click', () => info.close());
 	info.addEventListener('close', () => handle_modal_close(info.id));
@@ -790,12 +789,6 @@ jQuery(document).ready( function($) {
 		const rect = info.getBoundingClientRect();
 		if (event.clientX < rect.left || event.clientX > rect.right ||
 			event.clientY < rect.top || event.clientY > rect.bottom) info.close();
-	});
-	document.getElementById('info-stats').addEventListener('toggle', event => {
-		if (event.target.open) update_info_tab();
-	});
-	window.addEventListener('resize', () => {
-		if (info.open) refresh_info_tab_scales();
 	});
 
 	$('#rv_modal, #quick_help, #goto, #export_settings').on('open.zf.reveal', function() {
@@ -1046,7 +1039,6 @@ function populate_replay_info() {
 	text('map', map || '未知地图');
 	text('date', recorded >= Date.UTC(1998, 0, 1) && recorded <= Date.now() + 86400000
 		? new Date(recorded).toLocaleString('zh-CN', {hour12: false}) : '未知');
-	text('time', format_replay_time(_replay_get_value(2)));
 	text('duration', format_replay_time(frames));
 	text('frames', frames.toLocaleString('zh-CN'));
 	text('version', activeReplayEngine === 'remastered' ? '重制版' : '经典版');
@@ -1060,10 +1052,9 @@ function populate_replay_info() {
 		name.textContent = nick.textContent;
 		name.style.borderColor = nick.style.borderColor;
 		const race = ['虫族', '人族', '神族'][_player_get_value(slot, C_RACE)] || '未知';
-		const stats = document.createElement('span');
-		stats.textContent = race + ' · 工人 ' + _player_get_value(slot, C_CURRENT_WORKERS) +
-			' · 军队 ' + _player_get_value(slot, C_CURRENT_ARMY_SIZE);
-		player.append(name, stats);
+		const faction = document.createElement('span');
+		faction.textContent = race;
+		player.append(name, faction);
 		list.append(player);
 	});
 }

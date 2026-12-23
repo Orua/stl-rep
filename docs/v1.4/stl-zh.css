@@ -759,7 +759,7 @@ body.pregame-active :is(.replay-hud, .replay-control) { display: none; }
 }
 #replay-info dl {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   padding: 14px 0;
   margin: 10px 0;
@@ -772,19 +772,27 @@ body.pregame-active :is(.replay-hud, .replay-control) { display: none; }
 #info-players > div { flex-wrap: wrap; gap: 4px; padding: 5px 0; }
 #info-players strong { padding-left: 8px; border-left: 4px solid; overflow-wrap: anywhere; }
 #info-players span { color: #bbd0dd; font-size: 12px; }
-#info-stats { margin-top: 12px; }
-#info-stats summary::before { content: '＋'; margin-right: 5px; }
-#info-stats[open] summary::before { content: '−'; }
-#info-stats summary { list-style: none; cursor: pointer; color: var(--stl-ice); font-size: 13px; }
-#info-dock { min-width: 0; height: auto; margin-top: 10px; --footer-row-height: 40px; }
-#info-dock .info-dock-header { position: static; }
-#info-dock #info_tab .tabs-content .tabs-panel { height: auto; min-height: 0; }
-#info-dock #info_tab .tabs-panel .per-player-info2 { margin-top: 0; }
+@media (max-width: 680px), (pointer: coarse) {
+  .replay-hud {
+    inset: 6px 8px auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .replay-hud .infobar-container { display: contents; }
+  #infobar { grid-column: 1 / -1; width: min(100%, 466px); }
+  #infobar:not(:has(.infobar-player:not([hidden]))) { display: none; }
+  #collapsed-players {
+    width: fit-content;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    pointer-events: auto;
+  }
+  #collapsed-players button { flex: none; }
+}
 
 @media (max-width: 680px) {
-  .replay-hud { inset: 6px 8px auto; flex-direction: column; }
-  .infobar-container { width: 100%; }
-  #replay-map-tools { align-self: flex-end; }
   #infobar { font-size: clamp(10px, 2.85vw, 12px); max-height: min(36dvh, 224px); }
   #infobar .infobar-player {
     grid-template-columns: 24px minmax(0, 1fr) 6.3em 4.4em 4.4em 4em 24px;

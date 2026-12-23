@@ -7,7 +7,7 @@
 
 
     <link rel="stylesheet" id="main-stylesheet-css" href="foundation.css?ver=2.6.1" type="text/css" media="all">
-    <link rel="stylesheet" href="v1.4/stl-zh.css?ver=1.5.38-hud2">
+    <link rel="stylesheet" href="v1.4/stl-zh.css?ver=1.5.38-hud4">
     <script type="text/javascript" src="v1.4/vendor/jquery-2.1.0.min.js"></script>
         <meta class="foundation-mq"></head>
         <body class="page-template page-template-page-templates page-template-replay-viewer page-template-page-templatesreplay-viewer-php page page-id-39 offcanvas pregame-active pregame-boot-pending" data-whatinput="mouse">
@@ -77,29 +77,17 @@
             </template>
             <dialog id="replay-info" aria-labelledby="replay-info-title">
                 <header>
-                    <h2 id="replay-info-title">录像信息</h2>
+                    <h2 id="replay-info-title">录像总览</h2>
                     <button type="button" aria-label="关闭录像信息"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-close"></use></svg></button>
                 </header>
                 <dl>
                     <div><dt>地图</dt><dd id="info-map"></dd></div>
                     <div><dt>开局时间</dt><dd id="info-date"></dd></div>
-                    <div><dt>播放进度</dt><dd id="info-time"></dd></div>
                     <div><dt>总时长</dt><dd id="info-duration"></dd></div>
                     <div><dt>录像版本</dt><dd id="info-version"></dd></div>
                     <div><dt>总帧数</dt><dd id="info-frames"></dd></div>
                 </dl>
                 <div id="info-players"></div>
-                <details id="info-stats">
-                    <summary>生产、军队与科技</summary>
-                    <div id="info-dock" class="shrink column bottom-info-dock">
-                        <div class="info-dock-header">
-                            <div class="info-dock-title info-dock-title-production">生产</div>
-                            <div class="info-dock-title">军队</div>
-                            <div class="info-dock-title">科技</div>
-                        </div>
-                        <div id="info-dock-body"></div>
-                    </div>
-                </details>
             </dialog>
             <div id="canvas-area" class="canvas-area" style="overflow: hidden;">
                 <div id="pregame-overlay" class="pregame-screen">
@@ -132,7 +120,7 @@
                     <span id="playlist-position"></span>
                     <span id="playlist-name"></span>
                 </div>
-                <aside draggable="true" id="info_tab" class="info_tab">
+                <aside id="info_tab" class="info_tab" hidden>
                 <ul class="tabs" data-tabs="2el777-tabs" id="info-tabs">
                     <li class="tabs-title is-active" role="presentation"><a id="tab_link1" href="#info_tab_panel1" aria-selected="true" role="tab" aria-controls="info_tab_panel1">生产</a></li>
                     <li class="tabs-title" role="presentation"><a id="tab_link2" href="#info_tab_panel2" role="tab" aria-controls="info_tab_panel2" aria-selected="false">军队</a></li>
@@ -568,7 +556,7 @@
     <script type="text/javascript" src="v1.4/vendor/Chart.bundle-2.5.0.min.js"></script>
     <script type="text/javascript" src="v1.4/video-export-config.js?ver=1.4.0"></script>
     <script type="text/javascript" src="v1.4/replay-download.js?ver=1.4.0"></script>
-    <script type="text/javascript" src="v1.4/info-bar.js?ver=1.5.38-hud2"></script>
+    <script type="text/javascript" src="v1.4/info-bar.js?ver=1.5.38-hud4"></script>
     <script type="text/javascript" src="v1.4/mpq-host-config.js?ver=1.5.34"></script>
     <script type="text/javascript">
     /* <![CDATA[ */
@@ -593,7 +581,7 @@
         window.DesktopSettingsPersistence.start();
     }
     </script>
-    <script type="text/javascript" src="v1.4/start.js?ver=1.5.38-hud2"></script>
+    <script type="text/javascript" src="v1.4/start.js?ver=1.5.38-hud4"></script>
     <script type="text/javascript" src="v1.4/openbw.js?ver=1.5.38-hud1"></script>
     <script type="text/javascript" src="v1.4/engine-loader.js?ver=1.5.38-hud1"></script>
     

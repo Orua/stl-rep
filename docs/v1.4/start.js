@@ -134,14 +134,6 @@ jQuery(document).ready( function($) {
 	
 	Module.canvas = document.getElementById("canvas");
 	var canvas = Module.canvas;
-	var infoTab = document.getElementById("info_tab");
-	var infoDock = document.getElementById("info-dock-body");
-	if (infoTab && infoDock) {
-		infoTab.draggable = false;
-		infoDock.appendChild(infoTab);
-		infoTab.style.display = "block";
-	}
-	
 	initialize_resource_consent();
 
 	var toolbars = document.querySelectorAll("#replay-map-tools, .rv-rc-controls");
