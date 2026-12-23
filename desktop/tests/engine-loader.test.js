@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 function loader() {
-  const canvas = {};
+  const canvas = new EventTarget();
   const context = vm.createContext({
     Uint8Array, Int8Array, DataView, Promise, console,
     document: { getElementById: () => canvas },
@@ -38,8 +38,8 @@ test("selects classic, early zlib and modern Remastered replay formats", async (
   const padded = new Uint8Array(60);
   padded.set(replay(0x53526573), 7);
   assert.equal(context.replay_engine_format(padded.subarray(7, 47)), "remastered");
-  assert.throws(() => context.replay_engine_format(new Uint8Array(4)), /too short/);
-  assert.throws(() => context.replay_engine_format(replay(123)), /Not a StarCraft replay/);
+  assert.throws(() => context.replay_engine_format(new Uint8Array(4)), /录像文件过短/);
+  assert.throws(() => context.replay_engine_format(replay(123)), /无法识别为星际争霸录像/);
 });
 
 test("exposes the active runtime exports and keeps same-format loads in that runtime", async () => {
@@ -48,7 +48,10 @@ test("exposes the active runtime exports and keeps same-format loads in that run
   const runtime = context.Module;
   assert.equal(context._load_replay, runtime._load_replay);
   assert.equal(context.UTF8ToString, runtime.UTF8ToString);
-  assert.equal(runtime.locateFile("openbw.wasm"), "v1.4/openbw.wasm");
+  const html = fs.readFileSync(path.join(__dirname, "../../docs/index.html"), "utf8");
+  const script = html.match(/src="(v1\.4\/openbw\.js\?ver=[^"]+)"/);
+  assert.ok(script, "the classic engine script must have a cache version");
+  assert.equal(runtime.locateFile("openbw.wasm"), script[1].replace(".js?", ".wasm?"));
   await context.prepare_replay_engine(replay());
   assert.equal(context.Module, runtime);
 });

@@ -11103,14 +11103,14 @@ if (Module["noInitialRun"]) shouldRunNow = false;
 run();
 
 // end include: postamble.js
-// include: scripts/replay-runtime-lifecycle.js
+// include: openbw\scripts\replay-runtime-lifecycle.js
 Module.disposeReplayEngine = function() {
   if (typeof MainLoop !== "undefined") MainLoop.pause(); else if (typeof Browser !== "undefined" && Browser.mainLoop) Browser.mainLoop.pause();
   if (typeof JSEvents !== "undefined") JSEvents.removeAllEventListeners();
   if (typeof SDL !== "undefined" && SDL.quit) SDL.quit();
 };
 
-// end include: scripts/replay-runtime-lifecycle.js
+// end include: openbw\scripts\replay-runtime-lifecycle.js
 // include: postamble_modularize.js
 // In MODULARIZE mode we wrap the generated code in a factory function
 // and return either the Module itself, or a promise of the module.

@@ -7,7 +7,7 @@
 
 
     <link rel="stylesheet" id="main-stylesheet-css" href="foundation.css?ver=2.6.1" type="text/css" media="all">
-    <link rel="stylesheet" href="v1.4/stl-zh.css?ver=1.5.38-mobile1">
+    <link rel="stylesheet" href="v1.4/stl-zh.css?ver=1.5.38-hud2">
     <script type="text/javascript" src="v1.4/vendor/jquery-2.1.0.min.js"></script>
         <meta class="foundation-mq"></head>
         <body class="page-template page-template-page-templates page-template-replay-viewer page-template-page-templatesreplay-viewer-php page page-id-39 offcanvas pregame-active pregame-boot-pending" data-whatinput="mouse">
@@ -32,6 +32,9 @@
             <symbol id="stl-icon-zoom-out" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6"/></symbol>
             <symbol id="stl-icon-fog" viewBox="0 0 24 24"><path d="M6 6h12M3 10h18M5 14h14M8 18h8"/></symbol>
             <symbol id="stl-icon-camera" viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></symbol>
+            <symbol id="stl-icon-minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+            <symbol id="stl-icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M11 11h1v5m-1 0h2M12 7.5v.2"/></symbol>
+            <symbol id="stl-icon-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
             <symbol id="stl-icon-eye" viewBox="0 0 24 24"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
             <symbol id="stl-icon-prev" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
             <symbol id="stl-icon-next" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
@@ -46,138 +49,58 @@
     
     <div class="widget widget_replay_viewer_widget">		
     
-            <div class="expanded row align-justify infobar-container">
-                <div id="infobar" class="column infobar">
-                    <div class="row infobar-text 5player" style="display:none">
-                        <div class="rv_ib_vision" aria-hidden="true"></div>
-                        <div class="small-1 columns rv_ib_race" id="map_label1">&nbsp;</div>
-                        <div class="small-3 columns rv_ib_nick" id="map1">&nbsp;</div>
-                        <div class="small-2 columns rv_ib_supply">人口</div>
-                        <div class="small-1 columns rv_ib_minerals">晶矿</div>
-                        <div class="small-1 columns rv_ib_gas">气矿</div>
-                        <div class="small-1 columns rv_ib_worker">工人</div>
-                        <div class="small-1 columns rv_ib_army">军队</div>
-                        <div class="small-2 columns rv_ib_apm">APM</div>
-                    </div>
-                    <div class="row infobar-player" id="infobar_row_player1">
-                        <button class="rv_ib_vision is-enabled" id="vision1" type="button" title="切换选手视野"><svg class="stl-icon glyph-eye" aria-hidden="true"><use href="#stl-icon-eye"></use></svg></button>
-                        <div class="small-1 columns rv_ib_race" id="race1">&nbsp;</div>
-                        <div class="small-3 columns rv_ib_nick player_color1" id="nick1"></div>
-                        <div class="small-2 columns rv_ib_supply" id="supply1"></div>
-                        <div class="small-1 columns rv_ib_minerals" id="minerals1"></div>
-                        <div class="small-1 columns rv_ib_gas" id="gas1"></div>
-                        <div class="small-1 columns rv_ib_worker" id="workers1"></div>
-                        <div class="small-1 columns rv_ib_army" id="army1"></div>
-                        <div class="small-2 columns rv_ib_apm" id="apm1"></div>
-                    </div>
-                    <div class="row infobar-text 2player">
-                        <div class="rv_ib_vision" aria-hidden="true"></div>
-                        <div class="small-1 columns rv_ib_race" id="map_label2">&nbsp;</div>
-                        <div class="small-3 columns rv_ib_nick" id="map2">&nbsp;</div>
-                        <div class="small-2 columns rv_ib_supply">人口</div>
-                        <div class="small-1 columns rv_ib_minerals">晶矿</div>
-                        <div class="small-1 columns rv_ib_gas">气矿</div>
-                        <div class="small-1 columns rv_ib_worker">工人</div>
-                        <div class="small-1 columns rv_ib_army">军队</div>
-                        <div class="small-2 columns rv_ib_apm">APM</div>
-                    </div>
-                        <div class="row infobar-player per-player-info2" style="display:none">
-                            <button class="rv_ib_vision is-enabled" id="vision2" type="button" title="切换选手视野"><svg class="stl-icon glyph-eye" aria-hidden="true"><use href="#stl-icon-eye"></use></svg></button>
-                            <div class="small-1 columns rv_ib_race" id="race2">&nbsp;</div>
-                            <div class="small-3 columns rv_ib_nick player_color2" id="nick2"></div>
-                            <div class="small-2 columns rv_ib_supply" id="supply2"></div>
-                            <div class="small-1 columns rv_ib_minerals" id="minerals2"></div>
-                            <div class="small-1 columns rv_ib_gas" id="gas2"></div>
-                            <div class="small-1 columns rv_ib_worker" id="workers2"></div>
-                            <div class="small-1 columns rv_ib_army" id="army2"></div>
-                            <div class="small-2 columns rv_ib_apm" id="apm2"></div>
-                        </div>
-
-                        <div class="row infobar-player per-player-info3" style="display:none">
-                            <button class="rv_ib_vision is-enabled" id="vision3" type="button" title="切换选手视野"><svg class="stl-icon glyph-eye" aria-hidden="true"><use href="#stl-icon-eye"></use></svg></button>
-                            <div class="small-1 columns rv_ib_race" id="race3">&nbsp;</div>
-                            <div class="small-3 columns rv_ib_nick player_color3" id="nick3"></div>
-                            <div class="small-2 columns rv_ib_supply" id="supply3"></div>
-                            <div class="small-1 columns rv_ib_minerals" id="minerals3"></div>
-                            <div class="small-1 columns rv_ib_gas" id="gas3"></div>
-                            <div class="small-1 columns rv_ib_worker" id="workers3"></div>
-                            <div class="small-1 columns rv_ib_army" id="army3"></div>
-                            <div class="small-2 columns rv_ib_apm" id="apm3"></div>
-                        </div>
-
-                        <div class="row infobar-player per-player-info4" style="display:none">
-                            <button class="rv_ib_vision is-enabled" id="vision4" type="button" title="切换选手视野"><svg class="stl-icon glyph-eye" aria-hidden="true"><use href="#stl-icon-eye"></use></svg></button>
-                            <div class="small-1 columns rv_ib_race" id="race4">&nbsp;</div>
-                            <div class="small-3 columns rv_ib_nick player_color4" id="nick4"></div>
-                            <div class="small-2 columns rv_ib_supply" id="supply4"></div>
-                            <div class="small-1 columns rv_ib_minerals" id="minerals4"></div>
-                            <div class="small-1 columns rv_ib_gas" id="gas4"></div>
-                            <div class="small-1 columns rv_ib_worker" id="workers4"></div>
-                            <div class="small-1 columns rv_ib_army" id="army4"></div>
-                            <div class="small-2 columns rv_ib_apm" id="apm4"></div>
-                        </div>
-
-                        <div class="row infobar-player per-player-info5" style="display:none">
-                            <button class="rv_ib_vision is-enabled" id="vision5" type="button" title="切换选手视野"><svg class="stl-icon glyph-eye" aria-hidden="true"><use href="#stl-icon-eye"></use></svg></button>
-                            <div class="small-1 columns rv_ib_race" id="race5">&nbsp;</div>
-                            <div class="small-3 columns rv_ib_nick player_color5" id="nick5"></div>
-                            <div class="small-2 columns rv_ib_supply" id="supply5"></div>
-                            <div class="small-1 columns rv_ib_minerals" id="minerals5"></div>
-                            <div class="small-1 columns rv_ib_gas" id="gas5"></div>
-                            <div class="small-1 columns rv_ib_worker" id="workers5"></div>
-                            <div class="small-1 columns rv_ib_army" id="army5"></div>
-                            <div class="small-2 columns rv_ib_apm" id="apm5"></div>
-                        </div>
-
-                        <div class="row infobar-player per-player-info6" style="display:none">
-                            <button class="rv_ib_vision is-enabled" id="vision6" type="button" title="切换选手视野"><svg class="stl-icon glyph-eye" aria-hidden="true"><use href="#stl-icon-eye"></use></svg></button>
-                            <div class="small-1 columns rv_ib_race" id="race6">&nbsp;</div>
-                            <div class="small-3 columns rv_ib_nick player_color6" id="nick6"></div>
-                            <div class="small-2 columns rv_ib_supply" id="supply6"></div>
-                            <div class="small-1 columns rv_ib_minerals" id="minerals6"></div>
-                            <div class="small-1 columns rv_ib_gas" id="gas6"></div>
-                            <div class="small-1 columns rv_ib_worker" id="workers6"></div>
-                            <div class="small-1 columns rv_ib_army" id="army6"></div>
-                            <div class="small-2 columns rv_ib_apm" id="apm6"></div>
-                        </div>
-
-                        <div class="row infobar-player per-player-info7" style="display:none">
-                            <button class="rv_ib_vision is-enabled" id="vision7" type="button" title="切换选手视野"><svg class="stl-icon glyph-eye" aria-hidden="true"><use href="#stl-icon-eye"></use></svg></button>
-                            <div class="small-1 columns rv_ib_race" id="race7">&nbsp;</div>
-                            <div class="small-3 columns rv_ib_nick player_color7" id="nick7"></div>
-                            <div class="small-2 columns rv_ib_supply" id="supply7"></div>
-                            <div class="small-1 columns rv_ib_minerals" id="minerals7"></div>
-                            <div class="small-1 columns rv_ib_gas" id="gas7"></div>
-                            <div class="small-1 columns rv_ib_worker" id="workers7"></div>
-                            <div class="small-1 columns rv_ib_army" id="army7"></div>
-                            <div class="small-2 columns rv_ib_apm" id="apm7"></div>
-                        </div>
-
-                        <div class="row infobar-player per-player-info8" style="display:none">
-                            <button class="rv_ib_vision is-enabled" id="vision8" type="button" title="切换选手视野"><svg class="stl-icon glyph-eye" aria-hidden="true"><use href="#stl-icon-eye"></use></svg></button>
-                            <div class="small-1 columns rv_ib_race" id="race8">&nbsp;</div>
-                            <div class="small-3 columns rv_ib_nick player_color8" id="nick8"></div>
-                            <div class="small-2 columns rv_ib_supply" id="supply8"></div>
-                            <div class="small-1 columns rv_ib_minerals" id="minerals8"></div>
-                            <div class="small-1 columns rv_ib_gas" id="gas8"></div>
-                            <div class="small-1 columns rv_ib_worker" id="workers8"></div>
-                            <div class="small-1 columns rv_ib_army" id="army8"></div>
-                            <div class="small-2 columns rv_ib_apm" id="apm8"></div>
-                        </div>
-
-                                </div>
-
-                <div id="info-dock" class="shrink column bottom-info-dock">
-                    <div class="info-dock-header">
-                        <div class="info-dock-title info-dock-title-production">生产</div>
-                        <div class="info-dock-title">军队</div>
-                        <div class="info-dock-title">科技</div>
-                    </div>
-                    <div id="info-dock-body"></div>
+            <div class="replay-hud">
+                <div class="infobar-container">
+                    <div id="infobar" class="infobar"></div>
+                    <div id="collapsed-players" role="group" aria-label="已收起的玩家"></div>
                 </div>
-
+                <div id="replay-map-tools" role="group" aria-label="地图工具" hidden>
+                    <button id="enable-replay-music" type="button" class="replay-map-tool" hidden aria-label="开启背景音乐"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-muted"></use></svg><span class="replay-map-tool-label" aria-hidden="true">开启背景音乐</span></button>
+                    <button class="replay-map-tool button secondary small" id="zoom-in" type="button" aria-label="放大"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-zoom-in"></use></svg><span class="replay-map-tool-label" aria-hidden="true">放大</span></button>
+                    <button class="replay-map-tool button secondary small" id="zoom-out" type="button" aria-label="缩小"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-zoom-out"></use></svg><span class="replay-map-tool-label" aria-hidden="true">缩小</span></button>
+                    <button id="rv-rc-observer" type="button" class="replay-map-tool rv-rc-observer is-enabled" aria-label="切换自动观战镜头"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-camera"></use></svg><span class="replay-map-tool-label" aria-hidden="true">跟踪</span></button>
+                    <button id="rv-rc-fow" type="button" class="replay-map-tool rv-rc-fow is-enabled" aria-label="切换战争迷雾"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-fog"></use></svg><span class="replay-map-tool-label" aria-hidden="true">迷雾</span></button>
+                    <button id="show-replay-info" type="button" class="replay-map-tool" aria-label="录像信息" aria-haspopup="dialog" aria-controls="replay-info"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-info"></use></svg><span class="replay-map-tool-label" aria-hidden="true">录像信息</span></button>
+                </div>
             </div>
-
+            <template id="player-row">
+                <div class="infobar-player">
+                    <button class="rv_ib_vision" type="button"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-eye"></use></svg></button>
+                    <div class="rv_ib_nick" data-stat="nick"></div>
+                    <div class="rv_ib_supply" data-stat="supply" title="人口"></div>
+                    <div class="rv_ib_minerals" data-stat="minerals" title="晶矿"></div>
+                    <div class="rv_ib_gas" data-stat="gas" title="气矿"></div>
+                    <div class="rv_ib_apm" data-stat="apm" title="每分钟操作数"></div>
+                    <div class="player-production" data-stat="production" role="group" aria-label="生产中"></div>
+                    <button class="player-collapse" type="button"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-minus"></use></svg></button>
+                </div>
+            </template>
+            <dialog id="replay-info" aria-labelledby="replay-info-title">
+                <header>
+                    <h2 id="replay-info-title">录像信息</h2>
+                    <button type="button" aria-label="关闭录像信息"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-close"></use></svg></button>
+                </header>
+                <dl>
+                    <div><dt>地图</dt><dd id="info-map"></dd></div>
+                    <div><dt>开局时间</dt><dd id="info-date"></dd></div>
+                    <div><dt>播放进度</dt><dd id="info-time"></dd></div>
+                    <div><dt>总时长</dt><dd id="info-duration"></dd></div>
+                    <div><dt>录像版本</dt><dd id="info-version"></dd></div>
+                    <div><dt>总帧数</dt><dd id="info-frames"></dd></div>
+                </dl>
+                <div id="info-players"></div>
+                <details id="info-stats">
+                    <summary>生产、军队与科技</summary>
+                    <div id="info-dock" class="shrink column bottom-info-dock">
+                        <div class="info-dock-header">
+                            <div class="info-dock-title info-dock-title-production">生产</div>
+                            <div class="info-dock-title">军队</div>
+                            <div class="info-dock-title">科技</div>
+                        </div>
+                        <div id="info-dock-body"></div>
+                    </div>
+                </details>
+            </dialog>
             <div id="canvas-area" class="canvas-area" style="overflow: hidden;">
                 <div id="pregame-overlay" class="pregame-screen">
                     <div class="pregame-dropzone">
@@ -199,17 +122,10 @@
                         <canvas class="emscripten" id="canvas" oncontextmenu="event.preventDefault()" height="300" width="400" style="height: 300px; width: 400px; position: relative; top: calc(40% - 120px)"></canvas>
                     </div>
                 </div>
-                <time id="rv-rc-timer" class="replay-clock" aria-label="当前录像时间">00:00</time>
                 <svg id="edge-pan-indicator" viewBox="0 0 40 40" aria-hidden="true" hidden>
                     <path class="edge-pan-arrow" d="M8 15h13V8l13 12-13 12v-7H8z"/>
                     <path class="edge-pan-frame" d="M3 13V3h10m14 0h10v10m0 14v10H27m-14 0H3V27"/>
                 </svg>
-                <div id="replay-map-tools" role="group" aria-label="地图工具" hidden>
-                    <button class="replay-map-tool button secondary small" id="zoom-in" type="button" aria-label="放大"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-zoom-in"></use></svg><span class="replay-map-tool-label" aria-hidden="true">放大</span></button>
-                    <button class="replay-map-tool button secondary small" id="zoom-out" type="button" aria-label="缩小"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-zoom-out"></use></svg><span class="replay-map-tool-label" aria-hidden="true">缩小</span></button>
-                    <button id="rv-rc-observer" type="button" class="replay-map-tool rv-rc-observer is-enabled" aria-label="切换自动观战镜头"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-camera"></use></svg><span class="replay-map-tool-label" aria-hidden="true">跟踪</span></button>
-                    <button id="rv-rc-fow" type="button" class="replay-map-tool rv-rc-fow is-enabled" aria-label="切换战争迷雾"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-fog"></use></svg><span class="replay-map-tool-label" aria-hidden="true">迷雾</span></button>
-                </div>
                 <div id="playlist-controls" style="position: absolute; bottom: 16px; display: none; z-index: 100;">
                     <button id="playlist-prev" type="button" class="playlist-nav" title="上一场" aria-label="上一场"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-prev"></use></svg></button>
                     <button id="playlist-next" type="button" class="playlist-nav" title="下一场" aria-label="下一场"><svg class="stl-icon" aria-hidden="true"><use href="#stl-icon-next"></use></svg></button>
@@ -422,16 +338,14 @@
                     <div id="rv-rc-next-embedded-wrap" class="small-3 columns" style="display:none;">
                         <button id="rv-rc-next-embedded" type="button" class="rv-rc-next-embedded" title="下一场"><svg class="stl-icon glyph-next-track" aria-hidden="true"><use href="#stl-icon-next-track"></use></svg></button>
                     </div>
+                    <time id="rv-rc-timer" aria-label="当前录像时间">00:00</time>
                     <div class="row rv-rc-progress-bar">
                         <div class="column">
-                            <div id="game-slider" class="slider" data-slider="104llm-slider" data-initial-start="0" data-end="200">
-                                <span id="game-slider-handle" aria-label="录像进度" data-scrub-time="" class="slider-handle" data-slider-handle="" role="slider" tabindex="0" aria-controls="sliderOutput" aria-valuemax="200" aria-valuemin="0" aria-valuenow="0" aria-orientation="horizontal" style="left: 0%;"></span>
-                                  <span class="slider-fill" data-slider-fill="" style="width: 0%;"></span>
-                                  <input type="hidden" id="sliderOutput" max="200" min="0" step="1" value="0">
-                            </div>
+                            <input id="game-slider" type="range" min="0" max="1" value="0" aria-label="录像进度">
+                            <output id="scrub-time" for="game-slider" aria-hidden="true" hidden></output>
                         </div>
                     </div>
-                    <div class="replay-timeline-labels" aria-hidden="true"><span>00:00</span><span id="replay-total-time">00:00</span></div>
+                    <time id="replay-total-time" aria-label="总时长">00:00</time>
                 </div>
             <div id="viewport-alert" aria-live="polite" aria-atomic="true"></div>
             </div>
@@ -654,7 +568,7 @@
     <script type="text/javascript" src="v1.4/vendor/Chart.bundle-2.5.0.min.js"></script>
     <script type="text/javascript" src="v1.4/video-export-config.js?ver=1.4.0"></script>
     <script type="text/javascript" src="v1.4/replay-download.js?ver=1.4.0"></script>
-    <script type="text/javascript" src="v1.4/info-bar.js?ver=1.5.34"></script>
+    <script type="text/javascript" src="v1.4/info-bar.js?ver=1.5.38-hud2"></script>
     <script type="text/javascript" src="v1.4/mpq-host-config.js?ver=1.5.34"></script>
     <script type="text/javascript">
     /* <![CDATA[ */
@@ -679,9 +593,9 @@
         window.DesktopSettingsPersistence.start();
     }
     </script>
-    <script type="text/javascript" src="v1.4/start.js?ver=1.5.38"></script>
-    <script type="text/javascript" src="v1.4/openbw.js?ver=1.5.38-rules1-minimap1"></script>
-    <script type="text/javascript" src="v1.4/engine-loader.js?ver=1.5.38-rulelink1-minimap1"></script>
+    <script type="text/javascript" src="v1.4/start.js?ver=1.5.38-hud2"></script>
+    <script type="text/javascript" src="v1.4/openbw.js?ver=1.5.38-hud1"></script>
+    <script type="text/javascript" src="v1.4/engine-loader.js?ver=1.5.38-hud1"></script>
     
     
     

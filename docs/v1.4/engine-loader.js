@@ -25,8 +25,8 @@ function initialize_replay_engine(format, factory) {
             setWindowTitle: function() { document.title = window.OPENBW_WINDOW_TITLE || "StarCraft Replay Viewer"; },
             locateFile: function(name) {
                 return format === "remastered"
-                    ? "v1.4/remastered/" + name + "?ver=1.5.38"
-                    : "v1.4/" + name + "?ver=1.5.38-rules1-minimap1";
+                    ? "v1.4/remastered/" + name + "?ver=1.5.38-hud1"
+                    : "v1.4/" + name + "?ver=1.5.38-hud1";
             },
             onProfileReview: show_profile_review,
             onProfileReviewEnd: finish_profile_review,
@@ -50,7 +50,7 @@ function get_remastered_factory() {
     if (!remasteredFactoryPromise) {
         remasteredFactoryPromise = new Promise(function(resolve, reject) {
             var script = document.createElement("script");
-            script.src = "v1.4/remastered/openbw.js?ver=1.5.38";
+            script.src = "v1.4/remastered/openbw.js?ver=1.5.38-hud1";
             script.onload = function() { resolve(createRemasteredReplayEngine); };
             script.onerror = function() { reject(new Error("无法加载重制版录像引擎")); };
             document.head.appendChild(script);

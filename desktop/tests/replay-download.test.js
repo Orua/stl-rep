@@ -75,25 +75,26 @@ test("tracks the log supplied for the current replay and clears it on file chang
   assert.equal(link.hidden, true);
 });
 
-test("places Open and Download on top and Settings below Snip", () => {
+test("keeps replay file actions together and places replay information after fog", () => {
   const html = fs.readFileSync(path.join(repoRoot, "docs", "index.html"), "utf8");
-  const css = fs.readFileSync(path.join(repoRoot, "docs", "foundation.css"), "utf8");
   const infoBar = fs.readFileSync(
     path.join(repoRoot, "docs", "v1.4", "info-bar.js"),
     "utf8",
   );
 
-  assert.match(html, /id="rv-rc-download-replay"[^>]+title="Download replay"/);
+  assert.match(html, /id="rv-rc-download-replay"[^>]+aria-label="下载录像"/);
   assert.match(html, /src="v1\.4\/replay-download\.js\?ver=1\.4\.0"/);
   assert.match(
     infoBar,
     /\$\('#rv-rc-download-replay'\)\.on\('click',[\s\S]*ReplayDownload\.downloadCurrent\(\)/,
   );
-  assert.match(css, /\.rv-rc-download-replay::before\s*{[^}]*content:\s*"\\f019"/s);
-  assert.match(css, /#rv-rc-open-replay\s*{[^}]*grid-column:\s*1;[^}]*grid-row:\s*1;/s);
-  assert.match(css, /#rv-rc-download-replay\s*{[^}]*grid-column:\s*2;[^}]*grid-row:\s*1;/s);
-  assert.match(css, /#rv-rc-export\s*{[^}]*grid-column:\s*2;[^}]*grid-row:\s*2;/s);
-  assert.match(css, /#rv-rc-export-settings\s*{[^}]*grid-column:\s*2;[^}]*grid-row:\s*3;/s);
+  const playback = html.match(/<div class="rv-rc-controls">([\s\S]*?)<\/div>/)[1];
+  const actions = [...playback.matchAll(/<button id="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(actions.slice(-4), [
+    "rv-rc-open-replay", "rv-rc-download-replay", "rv-rc-export", "rv-rc-export-settings"
+  ]);
+  assert.match(html, /id="rv-rc-fow"[^>]*>.*?<\/button>\s*<button id="show-replay-info"/);
+  assert.match(html, /<dialog id="replay-info"/);
 });
 
 test("captures replay bytes from file, URL, and desktop load paths", () => {

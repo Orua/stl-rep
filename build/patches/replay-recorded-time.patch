@@ -1,0 +1,47 @@
+--- a/engines/classic/replay.h
++++ b/engines/classic/replay.h
+@@ -85,6 +85,7 @@
+ 	a_vector<uint8_t> actions_data_buffer;
+ 	int end_frame = 0;
+ 	a_string map_name;
++	uint32_t recorded_at = 0;
+ 	std::array<a_string, 12> player_name;
+ 	int game_type = 0;
+ };
+@@ -831,6 +832,7 @@
+ 			}
+ 			return r;
+ 		};
++		replay_st.recorded_at = random_seed;
+ 		replay_st.map_name = arr_str(map_name);
+ 		a_string kn;
+ 		if (korean::korean_locale_to_utf8(replay_st.map_name, kn)) replay_st.map_name = kn;
+--- a/engines/remastered/replay.h
++++ b/engines/remastered/replay.h
+@@ -38,6 +38,7 @@
+ 	a_vector<uint8_t> actions_data_buffer;
+ 	int end_frame = 0;
+ 	a_string map_name;
++	uint32_t recorded_at = 0;
+ 	std::array<a_string, 12> player_name;
+ 	int game_type = 0;
+ };
+@@ -116,6 +117,7 @@
+ 			}
+ 			return r;
+ 		};
++		replay_st.recorded_at = random_seed;
+ 		replay_st.map_name = arr_str(map_name);
+ 		a_string kn;
+ 		if (korean::korean_locale_to_utf8(replay_st.map_name, kn)) replay_st.map_name = kn;
+--- a/ui/gfxtest.cpp
++++ b/ui/gfxtest.cpp
+@@ -780,6 +780,8 @@
+ 		return (double)m->ui.replay_st.end_frame;
+ 	case 5:
+ 		return (double)(uintptr_t)m->ui.replay_st.map_name.data();
++	case 16:
++		return m->ui.replay_st.recorded_at;
+ 	case 6:
+ 		return (double)m->ui.replay_frame / m->ui.replay_st.end_frame;
+ #ifndef OPENBW_REMASTERED_RUNTIME

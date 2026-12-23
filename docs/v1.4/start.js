@@ -96,8 +96,7 @@ var musicState = {
 	audio: null,
 	playlist: [],
 	index: 0,
-	unlocked: false,
-	activeReplayKey: null,
+	blocked: false,
 	suppressPauseSync: false
 };
 var viewerWindowFocused = true;
@@ -183,9 +182,6 @@ jQuery(document).ready( function($) {
 	register_music_unlock_handlers();
 	register_playback_visibility_handlers();
 
-	if (typeof apply_infobar_layout === "function") {
-		apply_infobar_layout();
-	}
 })
 
 /**
@@ -437,12 +433,6 @@ function shuffle_array(values) {
 	return arr;
 }
 
-function current_replay_music_key() {
-	return players.map(function(player) {
-		return _player_get_value(player, C_NICK);
-	}).join(':') + ':' + _replay_get_value(5);
-}
-
 function build_music_playlist_for_current_replay() {
 	var tracks = [];
 	if (!players.length) return tracks;
@@ -455,6 +445,7 @@ function build_music_playlist_for_current_replay() {
 }
 
 function stop_music_playback() {
+	document.getElementById('enable-replay-music').hidden = true;
 	if (!musicState.audio) return;
 	musicState.suppressPauseSync = true;
 	musicState.audio.pause();
@@ -605,7 +596,7 @@ function sync_viewer_runtime_state(force) {
 }
 
 function play_next_music_track() {
-	if (!is_music_enabled() || !musicState.unlocked) return;
+	if (!is_music_enabled()) return;
 	if (!musicState.playlist.length) return;
 	if (musicState.audio) {
 		musicState.audio.pause();
@@ -616,7 +607,7 @@ function play_next_music_track() {
 	var audio = new Audio(trackUrl);
 	audio.preload = 'auto';
 	audio.addEventListener('ended', function() {
-		play_next_music_track();
+		if (musicState.audio === audio) play_next_music_track();
 	});
 	audio.addEventListener('pause', function() {
 		if (musicState.suppressPauseSync) return;
@@ -640,20 +631,15 @@ function sync_music_playback_state(state) {
 		stop_music_playback();
 		return;
 	}
-	if (!musicState.unlocked || !musicState.playlist.length) return;
+	if (!musicState.playlist.length) return;
 	if (!musicState.audio) {
 		play_next_music_track();
 		return;
 	}
-	if (typeof effective_category_volume === "function" && effective_category_volume('music') <= 0) {
-		if (!musicState.audio.paused) {
-			musicState.suppressPauseSync = true;
-			musicState.audio.pause();
-			musicState.suppressPauseSync = false;
-		}
-		return;
-	}
-	if (!state.advancingFrames) {
+	const muted = effective_category_volume('music') <= 0;
+	const prompt = document.getElementById('enable-replay-music');
+	prompt.hidden = !musicState.blocked || muted;
+	if (muted || !state.advancingFrames || !state.windowActive) {
 		if (!musicState.audio.paused) {
 			musicState.suppressPauseSync = true;
 			musicState.audio.pause();
@@ -664,22 +650,23 @@ function sync_music_playback_state(state) {
 	if (typeof apply_music_volume === "function") {
 		apply_music_volume();
 	}
-	if (musicState.audio.paused) {
-		var playPromise = musicState.audio.play();
-		if (playPromise && typeof playPromise.catch === 'function') {
-			playPromise.catch(function() {});
-		}
+	const audio = musicState.audio;
+	if (audio.paused && !musicState.blocked && !audio.error) {
+		audio.play()?.then(() => {
+			if (musicState.audio === audio) Module.__openbwAudioUnlocked = true;
+		}).catch(error => {
+			if (musicState.audio !== audio || error.name === 'AbortError') return;
+			if (error.name === 'NotAllowedError') {
+				musicState.blocked = true;
+				prompt.hidden = false;
+			}
+		});
 	}
 }
 
 function initialize_music_for_current_replay() {
-	var replayKey = current_replay_music_key();
-	if (musicState.activeReplayKey === replayKey) {
-		sync_music_playback_state(get_viewer_runtime_state());
-		return;
-	}
 	stop_music_playback();
-	musicState.activeReplayKey = replayKey;
+	musicState.blocked = false;
 	musicState.playlist = build_music_playlist_for_current_replay();
 	musicState.index = 0;
 	sync_music_playback_state(get_viewer_runtime_state());
@@ -687,7 +674,7 @@ function initialize_music_for_current_replay() {
 
 function register_music_unlock_handlers() {
 	var unlock = function() {
-		musicState.unlocked = true;
+		musicState.blocked = false;
 		if (typeof Module !== "undefined") {
 			Module.__openbwAudioUnlocked = true;
 		}
@@ -695,7 +682,8 @@ function register_music_unlock_handlers() {
 	};
 	window.addEventListener('pointerdown', unlock, true);
 	window.addEventListener('keydown', unlock, true);
-	window.addEventListener('touchstart', unlock, true);
+	window.addEventListener('touchend', unlock, true);
+	document.getElementById('enable-replay-music').addEventListener('click', unlock);
 }
 
 function register_playback_visibility_handlers() {
@@ -703,8 +691,6 @@ function register_playback_visibility_handlers() {
 		if (document.hidden || !viewerWindowFocused) {
 			viewerPointerInteractionActive = false;
 			viewerInteractionHoldUntil = 0;
-		}
-		if (document.hidden || !viewerWindowFocused) {
 			reset_playback_state_monitor();
 		}
 		sync_viewer_runtime_state(true);
@@ -752,11 +738,11 @@ function register_playback_visibility_handlers() {
 	window.addEventListener('focus', function() {
 		viewerWindowFocused = true;
 		syncPlaybackState();
-	}, true);
+	});
 	window.addEventListener('blur', function() {
 		viewerWindowFocused = false;
 		syncPlaybackState();
-	}, true);
+	});
 	window.addEventListener('pageshow', function() {
 		viewerWindowFocused = true;
 		syncPlaybackState();
@@ -767,7 +753,7 @@ function register_playback_visibility_handlers() {
 	}, true);
 }
 
-var resource_count = [[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]];
+var resource_count = Array.from({length: 1 + 12 * 4}, () => []);
 
 function update_graphs(frame) {
 	
@@ -796,28 +782,35 @@ function update_graphs(frame) {
 /**
  * updates values for the replay viewer info tab (production, army, killed units, etc.).
  */
+const desktopProduction = window.matchMedia('(min-width: 681px) and (pointer: fine)');
+desktopProduction.addEventListener('change', () => {
+	if (main_has_been_called && players.length) update_info_tab();
+});
+
 function update_info_tab() {
+	const showDetails = $('#info_tab').is(':visible');
+	const showProduction = desktopProduction.matches;
+	if (!showDetails && !showProduction) return;
 
-	if (!$('#info_tab').is(":visible")) return;
-
-	var funcs = Module.get_util_funcs();
-	var upgrades = [];
-	var researches = [];
-	for (var i = 0; i < players.length; i++) {
-		upgrades.push([players[i], funcs.get_completed_upgrades(players[i]), funcs.get_incomplete_upgrades(players[i])]);
-		researches.push([players[i], funcs.get_completed_research(players[i]), funcs.get_incomplete_research(players[i])]);
+	const funcs = Module.get_util_funcs();
+	const upgrades = players.map(slot => [
+		slot, showDetails ? funcs.get_completed_upgrades(slot) : [], funcs.get_incomplete_upgrades(slot)
+	]);
+	const researches = players.map(slot => [
+		slot, showDetails ? funcs.get_completed_research(slot) : [], funcs.get_incomplete_research(slot)
+	]);
+	update_production_tab(funcs.get_all_incomplete_units(), upgrades, researches, showProduction, showDetails);
+	if (showDetails) {
+		update_army_tab(funcs.get_all_completed_units());
+		update_tech_tab(upgrades, researches);
 	}
-	update_production_tab(funcs.get_all_incomplete_units(), upgrades, researches);
-	update_army_tab(funcs.get_all_completed_units());
-	update_tech_tab(upgrades, researches);
 }
-	
+
 /**
  * updates values for the replay viewer info bar
  */
 function update_info_bar(frame) {
 	
-	update_handle_position(_replay_get_value(6) * 200);
     update_timer(_replay_get_value(2));
     update_speed(_replay_get_value(0));
     
@@ -836,7 +829,7 @@ function update_info_bar(frame) {
         var minerals			= _player_get_value(players[i], C_CURRENT_MINERALS);
         var gas 				= _player_get_value(players[i], C_CURRENT_GAS);
         var workers				= _player_get_value(players[i], C_CURRENT_WORKERS);
-        var army_size			= _player_get_value(players[i], C_CURRENT_ARMY_SIZE);
+        var army_size = _player_get_value(players[i], C_CURRENT_ARMY_SIZE);
         
         if (array_index >= resource_count[0].length) {
 	        resource_count[i * 4 + 1].length = array_index + 1;
@@ -850,24 +843,16 @@ function update_info_bar(frame) {
         resource_count[i * 4 + 4][array_index] = army_size;
         
         if (!first_frame_played) {
-	        set_map_name(UTF8ToString(_replay_get_value(5)));
-	        set_nick(		i + 1, UTF8ToString(_player_get_value(players[i], C_NICK)));
 	        set_color(		i + 1, _player_get_value(players[i], C_COLOR));
-	        set_race(		i + 1, race);
         }
         
     	set_supply(		i + 1, used_supply + " / " + available_supply);
         set_minerals(	i + 1, minerals);
         set_gas(		i + 1, gas);
-        set_workers(	i + 1, workers);
-        set_army(		i + 1, army_size);
     	set_apm(		i + 1, _player_get_value(players[i], C_APM));
     }
 
     first_frame_played = true;
-	if (typeof apply_infobar_layout === "function") {
-		apply_infobar_layout();
-	}
 }
 
 /*****************************
@@ -929,7 +914,7 @@ function install_edge_camera_controls(canvas) {
 	}
 
 	function can_pan() {
-		return main_has_been_called && !exportRenderSize && !window.matchMedia("(hover: none)").matches &&
+		return main_has_been_called && !exportRenderSize &&
 			document.body.classList.contains("replay-hud-active") &&
 			!document.body.classList.contains("pregame-active") &&
 			!document.querySelector("dialog[open], .reveal[aria-hidden='false']") &&
@@ -964,16 +949,8 @@ function install_edge_camera_controls(canvas) {
 		animation = requestAnimationFrame(move_camera);
 	}
 
-	// Browsers report where the pointer exits, then stop delivering motion outside.
-	window.addEventListener("pointerout", function(event) {
-		if (event.relatedTarget || event.pointerType !== "mouse" || event.buttons || !can_pan()) return;
-		var x = event.clientX;
-		var y = event.clientY;
-		var distanceX = Math.min(x, window.innerWidth - 1 - x);
-		var distanceY = Math.min(y, window.innerHeight - 1 - y);
-		if (Math.min(distanceX, distanceY) > cornerBand) return;
-		var dx = distanceX <= cornerBand ? (x < window.innerWidth / 2 ? -1 : 1) : 0;
-		var dy = distanceY <= cornerBand ? (y < window.innerHeight / 2 ? -1 : 1) : 0;
+	function pan(dx, dy) {
+		if (direction && direction.x === dx && direction.y === dy) return;
 		stop();
 		direction = {x: dx, y: dy};
 		indicator.style.setProperty("--pan-x", dx < 0 ? "22px" : dx > 0 ? "calc(100% - 22px)" : "50%");
@@ -981,13 +958,29 @@ function install_edge_camera_controls(canvas) {
 		indicator.style.setProperty("--pan-angle", Math.atan2(dy, dx) + "rad");
 		indicator.removeAttribute("hidden");
 		animation = requestAnimationFrame(move_camera);
+	}
+
+	// In fullscreen the pointer can reach the last pixel without ever leaving the window.
+	function trackEdge(event) {
+		if (event.type === 'pointerout' && event.relatedTarget) return;
+		const x = event.clientX, y = event.clientY;
+		const band = event.type === 'pointerout' ? cornerBand : 6;
+		const dx = x < band ? -1 : x >= innerWidth - band ? 1 : 0;
+		const dy = y < band ? -1 : y >= innerHeight - band ? 1 : 0;
+		if ((!dx && !dy) || event.pointerType !== 'mouse' || event.buttons ||
+			event.target.closest('button, a, .infobar-container, #playlist-controls') ||
+			(event.type !== 'pointerout' && event.target.closest('.replay-control')) || !can_pan()) {
+			if (direction) stop();
+			return;
+		}
+		pan(dx, dy);
+	}
+	window.addEventListener('pointerout', trackEdge);
+	window.addEventListener('pointermove', trackEdge);
+	window.addEventListener('pointerover', event => {
+		if (!event.relatedTarget) trackEdge(event);
 	});
-	window.addEventListener("pointerover", function(event) {
-		if (!event.relatedTarget && direction) stop();
-	});
-	window.addEventListener("pointermove", function() {
-		if (direction) stop();
-	});
+	window.addEventListener('resize', stop);
 	window.addEventListener("pointerdown", stop);
 	window.addEventListener("blur", stop);
 	document.addEventListener("visibilitychange", stop);
@@ -1422,17 +1415,6 @@ let canvasAreaResizeObserver = null;
 const RESIZE_SURFACE_BUDGET_BYTES = 80 * 1024 * 1024;
 const RESIZE_BYTES_PER_PIXEL_ESTIMATE = 12;
 
-function invalidate_canvas_size_cache() {
-	currentSize = {
-		width: 0,
-		height: 0,
-		zoomLevel: 0,
-		renderWidth: 0,
-		renderHeight: 0,
-	};
-	canvasResizePending = true;
-}
-
 function set_export_render_size(width, height) {
 	if (width > 0 && height > 0) {
 		exportRenderSize = {
@@ -1490,12 +1472,10 @@ function get_canvas_area_live_size() {
 	};
 }
 
-function schedule_canvas_resize(forceInvalidate) {
-	if (forceInvalidate) {
-		invalidate_canvas_size_cache();
-	} else {
-		canvasResizePending = true;
-	}
+function schedule_canvas_resize() {
+	canvasResizePending = true;
+	// A paused engine sleeps until input, even when the viewport changes.
+	if (main_has_been_called) resume_viewer_main_loop();
 }
 
 function install_canvas_resize_watcher() {
@@ -1512,11 +1492,11 @@ function install_canvas_resize_watcher() {
 		canvasAreaResizeObserver.observe(canvasArea);
 	}
 	window.addEventListener('resize', function() {
-		schedule_canvas_resize(true);
+		schedule_canvas_resize();
 	}, true);
 	if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
 		window.visualViewport.addEventListener('resize', function() {
-			schedule_canvas_resize(true);
+			schedule_canvas_resize();
 		}, true);
 	}
 }
@@ -1621,6 +1601,10 @@ function resize_canvas(canvas) {
 		position_viewport_alert();
 	}
 	canvasResizePending = false;
+	if (main_has_been_called) {
+		update_replay_playlist_controls();
+		schedule_static_repaint_if_needed();
+	}
 	return true;
 }
 
@@ -1636,18 +1620,6 @@ function print_to_canvas(text, posx, posy, canvas) {
 	var context = canvas.getContext("2d");
 	context.clearRect(0, 0, canvas.width, canvas.height);
     context.fillText(text, posx, posy);
-}
-
-function apply_player_row_layout(playerCount) {
-	if (playerCount > 2) {
-		$('.infobar-container').addClass('multiplayer-labels-top');
-		$('.2player').hide();
-		$('.5player').show();
-	} else {
-		$('.infobar-container').removeClass('multiplayer-labels-top');
-		$('.2player').show();
-		$('.5player').hide();
-	}
 }
 
 function set_modal_presentation(options) {
@@ -2204,7 +2176,7 @@ function start_replay(buffer, length) {
     for (var i = players.length + 1; i <= 12; i++) {
     	$('.per-player-info' + i).hide();
     }
-	apply_player_row_layout(players.length);
+	create_player_rows();
 	if (typeof update_player_vision_buttons === "function") {
 		update_player_vision_buttons();
 	}

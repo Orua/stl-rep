@@ -73,10 +73,6 @@ let audioSliderLastInputValue = {};
 let audioSliderIgnoreNativeInputUntil = {};
 let isPointerChangingAudioSlider = false;
 let activeAudioSliderDrag = null;
-let lastSliderPointerPageX = 0;
-let lastSliderPointerPageY = 0;
-let lastSliderPointerClientX = 0;
-let lastSliderPointerClientY = 0;
 let exportSettings = load_export_settings();
 let modalPlaybackState = {
 	openIds: {},
@@ -154,45 +150,6 @@ function base_export_settings() {
 		modalTitle: config.modalTitle || "正在导出视频",
 		modalMessage: config.modalMessage || "从录像起点以最高速度录制 WebM 视频。"
 	};
-}
-
-function remember_slider_pointer_position(event) {
-	if (!event) return;
-	if (Number.isFinite(event.pageX)) lastSliderPointerPageX = event.pageX;
-	else if (Number.isFinite(event.clientX)) lastSliderPointerPageX = event.clientX + window.scrollX;
-	if (Number.isFinite(event.pageY)) lastSliderPointerPageY = event.pageY;
-	else if (Number.isFinite(event.clientY)) lastSliderPointerPageY = event.clientY + window.scrollY;
-	if (Number.isFinite(event.clientX)) lastSliderPointerClientX = event.clientX;
-	if (Number.isFinite(event.clientY)) lastSliderPointerClientY = event.clientY;
-}
-
-function release_interrupted_slider_drag() {
-	var gameSlider = $('#game-slider');
-	var foundationDragging = gameSlider.data('dragging') ||
-		$('#game-slider-handle').hasClass('is-dragging');
-
-	if (foundationDragging) {
-		var syntheticMouseUp = $.Event('mouseup', {
-			which: 1,
-			button: 0,
-			pageX: lastSliderPointerPageX,
-			pageY: lastSliderPointerPageY,
-			clientX: lastSliderPointerClientX,
-			clientY: lastSliderPointerClientY
-		});
-		$('body').trigger(syntheticMouseUp);
-	}
-
-	gameSlider.data('dragging', false);
-	$('#game-slider-handle').removeClass('is-dragging');
-	$('#game-slider .slider-fill').removeClass('is-dragging');
-
-	if (isDown || isClicked) {
-		isDown = false;
-		isClicked = false;
-		scrubPreviewFrame = null;
-		update_timer(_replay_get_value(2));
-	}
 }
 
 function display_name_for_icon(category, id) {
@@ -291,15 +248,7 @@ function apply_audio_settings_to_runtime() {
 }
 
 function current_replay_player_names() {
-	var names = [];
-	for (var i = 1; i <= 8; ++i) {
-		var nickElement = document.getElementById('nick' + i);
-		if (!nickElement) continue;
-		var rowElement = nickElement.closest('.infobar-player');
-		if (rowElement && window.getComputedStyle(rowElement).display === 'none') continue;
-		var fullName = nickElement.dataset.fullName || nickElement.textContent || '';
-		if (fullName) names.push(fullName.trim());
-	}
+	const names = players.map(slot => UTF8ToString(_player_get_value(slot, C_NICK)).trim());
 	return names.length ? names : ['openbw-replay'];
 }
 
@@ -715,6 +664,7 @@ jQuery(document).ready( function($) {
 	});
 	
 	$(document).keyup(function(e) {
+		if (document.querySelector('dialog[open]') || (e.key === ' ' && e.target.closest('button'))) return;
 		var code = e.keyCode || e.which;
 
 		// Commands that work before and during a replay
@@ -800,44 +750,52 @@ jQuery(document).ready( function($) {
 		return true;
 	});
 	
-	$('#game-slider-handle').on('mousedown touchstart', function(){
-	    remember_slider_pointer_position(arguments[0]);
-	    if (typeof resume_viewer_main_loop === "function") {
-	    	resume_viewer_main_loop();
-	    }
-	    isDown = true;
-	    update_timer(_replay_get_value(2));
+	const slider = document.getElementById('game-slider');
+	const preview = document.getElementById('scrub-time');
+	slider.addEventListener('input', () => {
+		if (!main_has_been_called) return;
+		resume_viewer_main_loop();
+		const frame = slider.valueAsNumber;
+		_replay_set_value(3, frame);
+		if (slider.matches(':active')) {
+			scrubPreviewFrame = frame;
+			preview.hidden = false;
+			preview.textContent = format_replay_time(frame);
+		}
+		update_timer(_replay_get_value(2));
 	});
-	$('#game-slider').click(function(){
-	    remember_slider_pointer_position(arguments[0]);
-	    if (typeof resume_viewer_main_loop === "function") {
-	    	resume_viewer_main_loop();
-	    }
-	    isClicked = true;
-	});
-	$(document).on('mousedown.info-bar-slider-drag mousemove.info-bar-slider-drag', function(event) {
-		remember_slider_pointer_position(event);
-	});
+	function finishScrub() {
+		if (scrubPreviewFrame === null) return;
+		scrubPreviewFrame = null;
+		preview.hidden = true;
+		update_timer(_replay_get_value(2));
+	}
+	slider.addEventListener('change', finishScrub);
+	window.addEventListener('pointerup', finishScrub);
+	window.addEventListener('pointercancel', finishScrub);
+	window.addEventListener('blur', finishScrub);
 
-	$(document).on('mouseup touchend touchcancel', function(){
-	    if(isDown){
-	        isDown = false;
-	        scrubPreviewFrame = null;
-	        update_timer(_replay_get_value(2));
-	    }
-	}); 
-	$(window).on('blur.info-bar-slider-drag', function() {
-		release_interrupted_slider_drag();
+	const info = document.getElementById('replay-info');
+	document.getElementById('show-replay-info').addEventListener('click', () => {
+		if (!main_has_been_called || info.open) return;
+		handle_modal_open(info.id);
+		populate_replay_info();
+		info.showModal();
+		update_info_tab();
 	});
-	$(document).on('mouseout.info-bar-slider-drag', function(event) {
-		if (event.relatedTarget || event.toElement) return;
-		release_interrupted_slider_drag();
+	info.querySelector('header button').addEventListener('click', () => info.close());
+	info.addEventListener('close', () => handle_modal_close(info.id));
+	info.addEventListener('click', event => {
+		if (event.target !== info) return;
+		const rect = info.getBoundingClientRect();
+		if (event.clientX < rect.left || event.clientX > rect.right ||
+			event.clientY < rect.top || event.clientY > rect.bottom) info.close();
 	});
-	
-	$(window).on('resize', function(){
-		document.getElementById("canvas").innerWidth = window.innerWidth;
-		document.getElementById("canvas").innerHeight = window.innerHeight - 147;
-		apply_infobar_layout();
+	document.getElementById('info-stats').addEventListener('toggle', event => {
+		if (event.target.open) update_info_tab();
+	});
+	window.addEventListener('resize', () => {
+		if (info.open) refresh_info_tab_scales();
 	});
 
 	$('#rv_modal, #quick_help, #goto, #export_settings').on('open.zf.reveal', function() {
@@ -855,30 +813,6 @@ jQuery(document).ready( function($) {
 		zoomOut();
 	})
 	
-	$('#game-slider').on('moved.zf.slider', function() {
-		if (isDown || isClicked) {
-			if (typeof resume_viewer_main_loop === "function") {
-				resume_viewer_main_loop();
-			}
-			var sliderValue = parseFloat(document.getElementById("sliderOutput").value);
-			if (!Number.isFinite(sliderValue)) {
-				isClicked = false;
-				return;
-			}
-			var new_val = Math.max(0, Math.min(1, sliderValue / 200));
-			scrubPreviewFrame = Math.round(_replay_get_value(4) * new_val);
-			update_timer(_replay_get_value(2));
-			_replay_set_value(6, new_val);
-			if (isClicked) {
-				setTimeout(function() {
-					scrubPreviewFrame = null;
-					update_timer(_replay_get_value(2));
-				}, 0);
-			}
-			isClicked = false;
-		}
-	});
-	
 	$('#rv-rc-play').on('click', function() {
 		
 		toggle_pause();
@@ -894,11 +828,6 @@ jQuery(document).ready( function($) {
 	$('#rv-rc-fow').on('click', function() {
 		toggle_fow();
 	});
-	$('[id^="vision"]').on('click', function() {
-		var playerIndex = parseInt(this.id.replace('vision', ''), 10) - 1;
-		toggle_player_vision(playerIndex);
-	});
-	
 	$('#rv-rc-faster').on('click', function() {
 		
 		play_faster();
@@ -1020,7 +949,6 @@ update_fow_button();
 update_force_red_blue_button();
   update_player_vision_buttons();
   update_zoom_buttons();
-  apply_infobar_layout();
   })	
 
 function zoomOut() {
@@ -1066,96 +994,78 @@ function toggle_info_tab(tab_nr) {
 	if (main_has_been_called) update_info_tab();
 }
 
-function apply_infobar_layout() {
-	var container = document.querySelector('.infobar-container');
-	var infobar = document.getElementById('infobar');
-	var infoDock = document.getElementById('info-dock');
-	if (!container || !infobar) return;
-	var hideOrder = ['hide-apm', 'hide-gas', 'hide-minerals', 'hide-army', 'hide-race', 'hide-workers', 'hide-supply'];
-	var rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-	var widths = {
-		vision: 2 * rootFontSize,
-		race: 2.25 * rootFontSize,
-		supply: 6.5 * rootFontSize,
-		minerals: 4.75 * rootFontSize,
-		gas: 3.75 * rootFontSize,
-		workers: 4.25 * rootFontSize,
-		army: 3.75 * rootFontSize,
-		apm: 4.5 * rootFontSize
-	};
-	var preferredNameWidth = 224;
-	var required_infobar_width = function() {
-		var required = widths.vision + Math.min(preferredNameWidth, infobar.clientWidth || preferredNameWidth);
-		if (!container.classList.contains('hide-race')) required += widths.race;
-		if (!container.classList.contains('hide-supply')) required += widths.supply;
-		if (!container.classList.contains('hide-minerals')) required += widths.minerals;
-		if (!container.classList.contains('hide-gas')) required += widths.gas;
-		if (!container.classList.contains('hide-workers')) required += widths.workers;
-		if (!container.classList.contains('hide-army')) required += widths.army;
-		if (!container.classList.contains('hide-apm')) required += widths.apm;
-		return required;
-	};
-	var update_infobar_columns = function() {
-		var infobarWidth = infobar.clientWidth || 0;
-		var visibleStats = [];
-		if (!container.classList.contains('hide-supply')) visibleStats.push(['supply', widths.supply]);
-		if (!container.classList.contains('hide-minerals')) visibleStats.push(['minerals', widths.minerals]);
-		if (!container.classList.contains('hide-gas')) visibleStats.push(['gas', widths.gas]);
-		if (!container.classList.contains('hide-workers')) visibleStats.push(['workers', widths.workers]);
-		if (!container.classList.contains('hide-army')) visibleStats.push(['army', widths.army]);
-		if (!container.classList.contains('hide-apm')) visibleStats.push(['apm', widths.apm]);
-		var fixedWidth = widths.vision + (container.classList.contains('hide-race') ? 0 : widths.race);
-		var baseNameWidth = infobarWidth >= preferredNameWidth ? preferredNameWidth : Math.max(0, infobarWidth - fixedWidth);
-		var baseVisibleWidth = baseNameWidth;
-		for (var i = 0; i < visibleStats.length; ++i) {
-			baseVisibleWidth += visibleStats[i][1];
-		}
-		var distributeCount = 1 + visibleStats.length;
-		var spareWidth = Math.max(0, infobarWidth - fixedWidth - baseVisibleWidth);
-		var sharedExtra = distributeCount ? Math.floor(spareWidth / distributeCount) : 0;
-		var extraRemainder = distributeCount ? spareWidth % distributeCount : 0;
-		var columns = [widths.vision + 'px'];
-		if (!container.classList.contains('hide-race')) columns.push(widths.race + 'px');
-		var nameWidth = baseNameWidth + sharedExtra + (extraRemainder > 0 ? 1 : 0);
-		if (extraRemainder > 0) extraRemainder -= 1;
-		columns.push('minmax(0, ' + nameWidth + 'px)');
-		for (var j = 0; j < visibleStats.length; ++j) {
-			var statWidth = visibleStats[j][1] + sharedExtra + (extraRemainder > 0 ? 1 : 0);
-			if (extraRemainder > 0) extraRemainder -= 1;
-			columns.push(statWidth + 'px');
-		}
-		infobar.style.setProperty('--infobar-columns', columns.join(' '));
-	};
+function create_player_rows() {
+	const list = document.getElementById('infobar');
+	const tray = document.getElementById('collapsed-players');
+	const template = document.getElementById('player-row');
+	list.replaceChildren();
+	tray.replaceChildren();
+	players.forEach((slot, index) => {
+		const number = index + 1;
+		const name = UTF8ToString(_player_get_value(slot, C_NICK)) || '玩家 ' + number;
+		const row = template.content.firstElementChild.cloneNode(true);
+		row.id = 'infobar_row_player' + number;
+		for (const stat of row.querySelectorAll('[data-stat]')) stat.id = stat.dataset.stat + number;
+		const nick = row.querySelector('.rv_ib_nick');
+		nick.textContent = name;
+		nick.title = name;
+		nick.classList.add('player_color' + number);
+		const vision = row.querySelector('.rv_ib_vision');
+		vision.id = 'vision' + number;
+		vision.title = '切换 ' + name + ' 的视野';
+		vision.addEventListener('click', () => toggle_player_vision(index));
 
-	var classes = ['hide-race', 'hide-apm', 'hide-army', 'hide-workers', 'hide-minerals', 'hide-gas', 'hide-supply', 'abbrev-names'];
-	container.classList.remove('hide-info-dock');
-	for (var i = 0; i < classes.length; ++i) {
-		container.classList.remove(classes[i]);
-	}
-	if (window.matchMedia("(max-width: 39.9375em)").matches) {
-		container.classList.add('hide-info-dock');
-		refresh_infobar_names();
-		return;
-	}
+		const collapse = row.querySelector('.player-collapse');
+		collapse.title = '收起 ' + name;
+		const restore = document.createElement('button');
+		restore.type = 'button';
+		restore.title = '展开 ' + name;
+		restore.id = 'restore-player' + number;
+		restore.setAttribute('aria-controls', row.id);
+		restore.hidden = true;
+		collapse.addEventListener('click', () => {
+			row.hidden = true;
+			restore.hidden = false;
+			restore.focus({preventScroll: true});
+		});
+		restore.addEventListener('click', () => {
+			restore.hidden = true;
+			row.hidden = false;
+			collapse.focus();
+		});
+		list.append(row);
+		tray.append(restore);
+	});
+}
 
-	var availableWidth = container.clientWidth;
-	var minimumInfobarWidth = 500;
-	var dockWidth = infoDock ? Math.ceil(infoDock.getBoundingClientRect().width || 760) : 760;
-	if (availableWidth - dockWidth < minimumInfobarWidth) {
-		container.classList.add('hide-info-dock');
-	}
+function populate_replay_info() {
+	const text = (id, value) => { document.getElementById('info-' + id).textContent = value; };
+	const map = UTF8ToString(_replay_get_value(5)).replace(/[\x00-\x1f]/g, '').trim();
+	const recorded = _replay_get_value(16) * 1000;
+	const frames = _replay_get_value(4);
+	text('map', map || '未知地图');
+	text('date', recorded >= Date.UTC(1998, 0, 1) && recorded <= Date.now() + 86400000
+		? new Date(recorded).toLocaleString('zh-CN', {hour12: false}) : '未知');
+	text('time', format_replay_time(_replay_get_value(2)));
+	text('duration', format_replay_time(frames));
+	text('frames', frames.toLocaleString('zh-CN'));
+	text('version', activeReplayEngine === 'remastered' ? '重制版' : '经典版');
 
-	if (window.innerWidth < 420) container.classList.add('abbrev-names');
-	update_infobar_columns();
-
-	for (var i = 0; i < hideOrder.length; ++i) {
-		if (required_infobar_width() <= infobar.clientWidth && infobar.scrollWidth <= infobar.clientWidth) break;
-		container.classList.add(hideOrder[i]);
-		update_infobar_columns();
-	}
-
-	refresh_infobar_names();
-	refresh_info_tab_scales();
+	const list = document.getElementById('info-players');
+	list.replaceChildren();
+	players.forEach((slot, index) => {
+		const player = document.createElement('div');
+		const nick = document.getElementById('nick' + (index + 1));
+		const name = document.createElement('strong');
+		name.textContent = nick.textContent;
+		name.style.borderColor = nick.style.borderColor;
+		const race = ['虫族', '人族', '神族'][_player_get_value(slot, C_RACE)] || '未知';
+		const stats = document.createElement('span');
+		stats.textContent = race + ' · 工人 ' + _player_get_value(slot, C_CURRENT_WORKERS) +
+			' · 军队 ' + _player_get_value(slot, C_CURRENT_ARMY_SIZE);
+		player.append(name, stats);
+		list.append(player);
+	});
 }
 
 function can_zoom_to(nextZoomLevel) {
@@ -1406,7 +1316,8 @@ function update_player_vision_buttons() {
 			continue;
 		}
 		button.show();
-		button.toggleClass('is-enabled', _fog_of_war_player_get_value(players[i]) !== 0);
+		const enabled = _fog_of_war_player_get_value(players[i]) !== 0;
+		button.toggleClass('is-enabled', enabled).attr('aria-pressed', String(enabled));
 	}
 }
 
@@ -1417,6 +1328,7 @@ function toggle_player_vision(playerIndex) {
 	var nextValue = _fog_of_war_player_get_value(player) === 0 ? 1 : 0;
 	_fog_of_war_player_set_value(player, nextValue);
 	update_player_vision_buttons();
+	request_static_repaint_if_needed();
 }
 
 function toggle_sound() {
@@ -1436,7 +1348,7 @@ function best_export_mime_type() {
 
 function set_export_button_state(isExporting) {
 	$('#rv-rc-export').toggleClass('is-exporting', isExporting);
-	$('#rv-rc-export-settings').prop('disabled', isExporting);
+	$('#rv-rc-export-settings, #show-replay-info').prop('disabled', isExporting);
 }
 
 function export_filename(startFrame, endFrame) {
@@ -1650,7 +1562,7 @@ function set_icon(tab_nr, parent_element, child_nr, icon_id, percentage, info, t
 	
 	var img_src = IMG_URL1 + icon_id + IMG_URL2;
 	while (parent_element.children("div").length <= child_nr) {
-		parent_element.append('<div><img src="."><span></span><div class="prod_prog_bar"></div></div>');
+		parent_element.append('<div><img><span></span><div class="prod_prog_bar"></div></div>');
 	}
 	var element = parent_element.children("div").eq(child_nr);
 	var img_element = element.children("img");
@@ -1658,13 +1570,16 @@ function set_icon(tab_nr, parent_element, child_nr, icon_id, percentage, info, t
 		element.append('<span></span>');
 	}
 	
-	if (img_element.attr("src").localeCompare(img_src) != 0) {
+	if (img_element.attr("src") !== img_src) {
 		img_element.attr("src", img_src);
 	}
 	img_element.attr("title", tooltip || "");
 	img_element.attr("alt", tooltip || "");
 	element.attr("title", tooltip || "");
-	if (tab_nr == 2) {
+	if (parent_element.hasClass('player-production')) {
+		const percent = Math.round(Math.min(1, Math.max(0, percentage)) * 100);
+		element.children('.prod_prog_bar').css('width', percent + '%');
+	} else if (tab_nr == 2) {
 		element.children("span").html(info);
 		element.children("div").first().html("");
 	} else {
@@ -1823,7 +1738,7 @@ var productionUnit_compare = function (unit1, unit2) {
 	return (build_time2 - unit2.remaining_build_time)  - (build_time1 - unit1.remaining_build_time);
 }
 
-function update_production_tab(incomplete_units, upgrades, researches) {
+function update_production_tab(incomplete_units, upgrades, researches, showProduction, showDetails) {
 	
 	incomplete_units.sort(productionUnit_compare);
 	
@@ -1869,23 +1784,23 @@ function update_production_tab(incomplete_units, upgrades, researches) {
 		}
 	}
 	
-	var element;
-    for (var i = 0; i < players.length; ++i) {
-        
-    	element = $('#production_tab_content' + (i + 1));
-    	
-    	//fill the spots with all units in production for current player
-	    for (var j = 0; j != unit_names[players[i]].length; ++j) {
-	    	
-	    	set_icon(1, element, j, unit_names[players[i]][j][0], unit_names[players[i]][j][1], null, unit_names[players[i]][j][2]);
-	    }
-	    
-	    //clear the unused spots
-	    for (var j = unit_names[players[i]].length; j < 100; ++j) {
-	    	clear_icon(element, j);
-	    }
-	    apply_info_strip_scale(element);
-    }
+	players.forEach((slot, index) => {
+		const items = unit_names[slot];
+		if (showProduction) render_production_icons($('#production' + (index + 1)), items);
+		if (showDetails) {
+			const panel = $('#production_tab_content' + (index + 1));
+			render_production_icons(panel, items);
+			apply_info_strip_scale(panel);
+		}
+	});
+}
+
+function render_production_icons(container, items) {
+	if (!container.length) return;
+	items.forEach(([icon, progress, label], index) => {
+		set_icon(1, container, index, icon, progress, null, label);
+	});
+	container.children('div').slice(items.length).remove();
 }
 
 function format_replay_time(frame) {
@@ -1902,30 +1817,15 @@ function update_timer(frame) {
 	var timer = document.getElementById("rv-rc-timer");
 	timer.textContent = format_replay_time(frame);
 	timer.title = "第 " + frame + " 帧";
-	var handle = document.getElementById("game-slider-handle");
-	handle.dataset.scrubTime = isDown ? displayTime : "";
-	handle.setAttribute("aria-valuetext", displayTime);
-	document.getElementById("replay-total-time").textContent = format_replay_time(_replay_get_value(4));
+	const slider = document.getElementById("game-slider");
+	const end = _replay_get_value(4);
+	slider.max = end;
+	slider.value = scrubPreviewFrame ?? _replay_get_value(3);
+	slider.parentElement.style.setProperty('--played', 100 * slider.valueAsNumber / Math.max(1, end) + '%');
+	slider.setAttribute("aria-valuetext", displayTime);
+	document.getElementById("replay-total-time").textContent = format_replay_time(end);
 	$("#goto-frame-value").val(displayFrame);
 	$("#goto-time-value").val(displayTime);
-}
-
-var isDown = false;
-var isClicked = false;
-
-function update_handle_position(value) {
-	
-	if (!isDown && !isClicked) {
-		document.getElementById("sliderOutput").value = value;
-		$('#sliderOutput').trigger("change");
-	}
-}
-
-function set_map_name(name) {
-	document.getElementById("map1").dataset.fullName = name;
-	document.getElementById("map2").dataset.fullName = name;
-	document.getElementById("map1").innerHTML = name;
-	document.getElementById("map2").innerHTML = name;
 }
 
 function set_color(player, color) {
@@ -1974,42 +1874,9 @@ function set_color(player, color) {
 		if (player === 1) rgb_color = "rgba(244, 4, 4, 1)";
 		else if (player === 2) rgb_color = "rgba(12, 72, 204, 1)";
 	}
-	// infoChart.data.datasets[(player-1) * 4].borderColor = rgb_color;
-	// infoChart.data.datasets[(player-1) * 4 + 1].borderColor = rgb_color;
-	// infoChart.data.datasets[(player-1) * 4 + 1].backgroundColor = rgb_color.replace(/[\d\.]+\)$/g, '0.1)');
-	// infoChart.data.datasets[(player-1) * 4 + 2].borderColor = rgb_color;
-	// infoChart.data.datasets[(player-1) * 4 + 3].borderColor = rgb_color;
-	
+	if (!rgb_color) rgb_color = '#b9c9de';
 	$('.player_color' + player).css('border-color', rgb_color);
-}
-
-function set_nick(player, nick) {
-	var element = document.getElementById("nick" + player);
-	element.dataset.fullName = nick;
-	element.innerHTML = nick;
-	refresh_infobar_names();
-}
-
-function abbreviate_name(name) {
-	if (!name) return "";
-	if (name.length <= 8) return name;
-	return name.slice(0, 7) + ".";
-}
-
-function refresh_infobar_names() {
-	var container = document.querySelector('.infobar-container');
-	if (!container) return;
-	var abbreviate = container.classList.contains('abbrev-names');
-	for (var i = 1; i <= 8; ++i) {
-		var nickElement = document.getElementById("nick" + i);
-		if (nickElement && nickElement.dataset.fullName) {
-			nickElement.innerHTML = abbreviate ? abbreviate_name(nickElement.dataset.fullName) : nickElement.dataset.fullName;
-		}
-	}
-	var map1 = document.getElementById("map1");
-	var map2 = document.getElementById("map2");
-	if (map1 && map1.dataset.fullName) map1.innerHTML = abbreviate ? abbreviate_name(map1.dataset.fullName) : map1.dataset.fullName;
-	if (map2 && map2.dataset.fullName) map2.innerHTML = abbreviate ? abbreviate_name(map2.dataset.fullName) : map2.dataset.fullName;
+	document.getElementById('restore-player' + player).style.setProperty('--player-color', rgb_color);
 }
 
 function set_supply(player, supply) {
@@ -2022,33 +1889,6 @@ function set_minerals(player, minerals) {
 
 function set_gas(player, gas) {
 	document.getElementById("gas" + player).innerHTML = gas;
-}
-
-function set_workers(player, workers) {
-	document.getElementById("workers" + player).innerHTML = workers;
-}
-
-function set_army(player, army) {
-	document.getElementById("army" + player).innerHTML = army;
-}
-
-var player_race_cache  = [-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1];
-function set_race(player, race) {
-	
-	if (player_race_cache[player] != race) {
-		
-		player_race_cache[player] = race;
-		var race_name;
-		if (race == 0) {
-			race_name = "zerg";
-		} else if (race == 1) {
-			race_name = "terran";
-		} else if (race == 2) {
-			race_name = "protoss";
-		}
-		console.log("setting race emblem for player " + player);
-		$('#race' + player).css("background-image", "url('images/race_emblems/" + race_name + ".png')");
-	}
 }
 
 function set_apm(player, apm) {
