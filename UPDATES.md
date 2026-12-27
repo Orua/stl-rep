@@ -2,6 +2,16 @@
 
 [打开播放器 · Open the viewer](https://cnstl.cn/stlrep/index.html)
 
+## 1.5.38 自动观战更新 · Observer camera update · 2026-12-27
+
+经典版和重制版现在按整个战场的开火和受损情况选镜头。取消离开画面越久加分越高的规则，避免平静时在两边基地反复切换。
+
+Classic and Remastered now choose shots from combat activity and damage across each battlefield. Time spent offscreen no longer raises a location's score, so quiet bases stop trading the camera back and forth.
+
+镜头优先留在正在交战的区域，交战结束后短暂停留。画面外明显更大的交战可以提前接管镜头，短时间内回切同一区域也有保护。
+
+The camera stays with the current fight and briefly shows its aftermath. A substantially larger battle can take priority, and a short return delay reduces repeated cuts to the same area.
+
 ## 1.5.38 · 2026-12-22
 
 ### 潜伏者地刺 · Lurker spines

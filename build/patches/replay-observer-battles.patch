@@ -1,0 +1,1096 @@
+diff --git a/ui/gfxtest.cpp b/ui/gfxtest.cpp
+--- a/ui/gfxtest.cpp
++++ b/ui/gfxtest.cpp
+@@ -77,22 +77,35 @@
+ 	bool fog_of_war_player_mask_custom = false;
+ 	bool force_red_blue_player_colors = false;
+ 	std::array<bool, 12> replay_players{};
+-	bool observer_initialized = false;
++	struct observer_battle {
++		xy center{};
++		double score = 0.0;
++		int count = 0;
++	};
++	struct observer_combat_unit {
++		int health = 0;
++		int until_frame = -1;
++		double score = 0.0;
++	};
++	static constexpr int observer_battle_sample_frames = 8;
++	static constexpr int observer_frames_per_second = 24;
++	static constexpr int observer_battle_radius = 224;
++	std::unordered_map<int, observer_combat_unit> observer_combat_units;
++	observer_battle observer_battle_in_view;
++	observer_battle observer_battle_offscreen;
++	observer_battle observer_previous_scene;
++	bool observer_has_previous_scene = false;
++	observer_battle observer_pending_scene;
+ 	int observer_last_frame_seen = -1;
+-	xy observer_current_camera_position;
+-	xy observer_focus_position;
+-	std::unordered_map<int, int> observer_unit_health;
++	int observer_last_sample_frame = -1;
++	int observer_last_scene_change = -1;
++	int observer_last_battle_frame = -1;
++	int observer_pending_since = -1;
++	int observer_last_motion_frame = -1;
++	bool observer_center_on_start = true;
+ 	std::chrono::steady_clock::time_point observer_manual_override_until = std::chrono::steady_clock::time_point::min();
+-	std::chrono::steady_clock::time_point observer_v3_jump_cooldown_until = std::chrono::steady_clock::time_point::min();
+ 	std::chrono::steady_clock::time_point observer_v3_nuke_hold_until = std::chrono::steady_clock::time_point::min();
+-	std::chrono::steady_clock::time_point observer_v3_viewport_fight_hold_until = std::chrono::steady_clock::time_point::min();
+-	int observer_v3_last_update_frame = -1;
+-	bool observer_v3_startup_focus_pending = true;
+ 	xy observer_v3_nuke_hold_position;
+-	double observer_v3_camera_x = 0.0;
+-	double observer_v3_camera_y = 0.0;
+-	double observer_v3_velocity_x = 0.0;
+-	double observer_v3_velocity_y = 0.0;
+ 	int observer_v3_last_action = 0;
+ 	xy observer_v3_last_target_position;
+ 	xy observer_v3_last_applied_screen_pos;
+@@ -101,14 +114,8 @@
+ 	bool observer_v3_last_live_viewport_fight = false;
+ 	bool observer_v3_last_stale_viewport_fight_hold = false;
+ 	int observer_v3_last_apply_center_reason = 0;
+-	int64_t observer_v3_last_jump_cooldown_ms = 0;
+ 	xy observer_v3_last_apply_center_input_position;
+ 	xy observer_v3_last_apply_center_unclamped_screen_pos;
+-	size_t observer_v3_interest_cursor = 0;
+-	std::unordered_map<int, double> observer_v3_interest_scores;
+-	std::unordered_map<int, int> observer_v3_last_viewport_frame;
+-	std::unordered_map<int, bool> observer_v3_ever_viewport_visible;
+-	std::unordered_map<int, int> observer_v3_combat_interest_until_frame;
+ 
+ 	main_t(game_player player) : ui(std::move(player)) {
+ 		ui.player_color_override = [this](int owner) {
+@@ -147,23 +154,23 @@
+ 		reset_observer_runtime_state();
+ 	}
+ 
+-	void reset_observer_runtime_state() {
+-		observer_initialized = false;
++	void reset_observer_runtime_state(bool center_on_start = true) {
++		observer_combat_units.clear();
++		observer_battle_in_view = {};
++		observer_battle_offscreen = {};
++		observer_previous_scene = {};
++		observer_has_previous_scene = false;
++		observer_pending_scene = {};
+ 		observer_last_frame_seen = -1;
+-		observer_current_camera_position = {};
+-		observer_focus_position = {};
+-		observer_unit_health.clear();
++		observer_last_sample_frame = -1;
++		observer_last_scene_change = -1;
++		observer_last_battle_frame = -1;
++		observer_pending_since = -1;
++		observer_last_motion_frame = -1;
++		observer_center_on_start = center_on_start;
+ 		observer_manual_override_until = std::chrono::steady_clock::time_point::min();
+-		observer_v3_jump_cooldown_until = std::chrono::steady_clock::time_point::min();
+ 		observer_v3_nuke_hold_until = std::chrono::steady_clock::time_point::min();
+-		observer_v3_viewport_fight_hold_until = std::chrono::steady_clock::time_point::min();
+-		observer_v3_last_update_frame = -1;
+-		observer_v3_startup_focus_pending = true;
+ 		observer_v3_nuke_hold_position = {};
+-		observer_v3_camera_x = 0.0;
+-		observer_v3_camera_y = 0.0;
+-		observer_v3_velocity_x = 0.0;
+-		observer_v3_velocity_y = 0.0;
+ 		observer_v3_last_action = 0;
+ 		observer_v3_last_target_position = {};
+ 		observer_v3_last_applied_screen_pos = {};
+@@ -172,14 +179,8 @@
+ 		observer_v3_last_live_viewport_fight = false;
+ 		observer_v3_last_stale_viewport_fight_hold = false;
+ 		observer_v3_last_apply_center_reason = 0;
+-		observer_v3_last_jump_cooldown_ms = 0;
+ 		observer_v3_last_apply_center_input_position = {};
+ 		observer_v3_last_apply_center_unclamped_screen_pos = {};
+-		observer_v3_interest_cursor = 0;
+-		observer_v3_interest_scores.clear();
+-		observer_v3_last_viewport_frame.clear();
+-		observer_v3_ever_viewport_visible.clear();
+-		observer_v3_combat_interest_until_frame.clear();
+ 	}
+ 
+ 	void clamp_screen_pos() {
+@@ -246,61 +247,20 @@
+ 		return start != xy();
+ 	}
+ 
+-	void initialize_observer_camera() {
+-		if (observer_initialized) return;
+-		observer_initialized = true;
+-		observer_current_camera_position = ui.screen_pos + xy((int)ui.view_width / 2, (int)ui.view_height / 2);
+-		observer_focus_position = observer_current_camera_position;
+-		for (int owner = 0; owner != 12; ++owner) {
+-			if (!observer_has_start_location(owner)) continue;
+-			observer_current_camera_position = observer_player_start_location(owner);
+-			observer_focus_position = observer_current_camera_position;
+-			break;
+-		}
+-	}
+-
+ 	xy observer_view_center_offset() const;
+ 	xy observer_view_center_position() const;
+ 	bool observer_position_in_viewport(xy pos) const;
+-	bool observer_position_in_middle_third(xy pos) const;
+ 	double observer_distance_sq(xy a, xy b) const;
+ 	bool unit_is_under_dark_swarm_v3(const unit_t* unit) const;
+ 	bool unit_is_under_disruption_web_v3(const unit_t* unit) const;
+ 	bool unit_has_v3_attention_status(unit_t* unit);
+-	bool observer_v3_unit_has_combat_interest(unit_t* unit);
+-	int observer_v3_combat_cluster_count(unit_t* unit, const a_vector<unit_t*>& eligible_units);
+-	xy observer_v3_clamp_target_center(xy target) const;
+-	bool observer_v3_pan_would_break_hysteresis(unit_t* unit, xy target) const;
+ 	bool observer_v3_unit_eligible(unit_t* unit) const;
+-	void observer_v3_apply_center(xy pos, bool reset_velocity);
++	double observer_unit_combat_score(unit_t* unit) const;
++	void observer_v3_apply_center(xy pos);
+ 	bool observer_v3_focus_nukes(std::chrono::steady_clock::time_point now);
+-	double observer_v3_compute_interest(unit_t* unit);
+-	double observer_v3_effective_interest_score(unit_t* unit);
+-	template <typename T>
+-	void observer_v3_collect_eligible_units(T&& list, a_vector<unit_t*>& out);
+-	void observer_v3_update_interest_queue(const a_vector<unit_t*>& eligible_units, int frame_delta);
+-	bool observer_v3_focus_startup_interest();
+-	int observer_v3_try_jump_to_interest(const a_vector<unit_t*>& eligible_units, std::chrono::steady_clock::time_point now, xy& direct_pan_target, double& direct_pan_score, double& best_viewport_score, bool live_viewport_fight, bool stale_viewport_fight_hold);
+-	void observer_v3_update_motion(std::chrono::steady_clock::time_point now);
++	void observer_collect_battles(int frame);
++	bool observer_should_cut(int frame) const;
+ 	void update_observer_camera_v3(std::chrono::steady_clock::time_point now);
+-
+-	bool unit_is_attacking(unit_t* unit) const {
+-		if (!unit || !unit->sprite || !unit->order_type) return false;
+-		if (unit->order_target.unit && ui.unit_target_is_enemy(unit, unit->order_target.unit)) {
+-			switch (unit->order_type->id) {
+-			case Orders::AttackUnit:
+-			case Orders::AttackMove:
+-			case Orders::CarrierAttack:
+-			case Orders::ReaverAttack:
+-			case Orders::TurretAttack:
+-			case Orders::AttackFixedRange:
+-				return true;
+-			default:
+-				break;
+-			}
+-		}
+-		return unit->ground_weapon_cooldown != 0 || unit->air_weapon_cooldown != 0;
+-	}
+ 
+ 	int unit_total_health(unit_t* unit) const {
+ 		int total = unit->hp.ceil().integer_part();
+@@ -308,38 +268,8 @@
+ 		return total;
+ 	}
+ 
+-	bool unit_is_under_attack(unit_t* unit) {
+-		if (!unit || !unit->sprite) return false;
+-		int unit_key = (int)ui.get_unit_id_32(unit).raw_value;
+-		int current_health = unit_total_health(unit);
+-		auto it = observer_unit_health.find(unit_key);
+-		bool damaged = it != observer_unit_health.end() && current_health < it->second;
+-		observer_unit_health[unit_key] = current_health;
+-		if (damaged) return true;
+-
+-		for (unit_t* other : ptr(ui.st.visible_units)) {
+-			if (!other || !other->sprite || other->owner == unit->owner) continue;
+-			if (!is_occupied_player(other->owner)) continue;
+-			if (!unit_is_attacking(other)) continue;
+-			if (other->order_target.unit == unit || other->auto_target_unit == unit) return true;
+-		}
+-		for (unit_t* other : ptr(ui.st.hidden_units)) {
+-			if (!other || !other->sprite || other->owner == unit->owner) continue;
+-			if (!is_occupied_player(other->owner)) continue;
+-			if (!unit_is_attacking(other)) continue;
+-			if (other->order_target.unit == unit || other->auto_target_unit == unit) return true;
+-		}
+-		return false;
+-	}
+-
+-	bool unit_has_loaded_units(unit_t* unit) const {
+-		for (unit_t* loaded : ui.loaded_units(unit)) {
+-			if (loaded) return true;
+-		}
+-		return false;
+-	}
+-
+ 	void pause_observer_for_manual_camera() {
++		reset_observer_runtime_state(false);
+ 		observer_manual_override_until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+ 	}
+ 
+@@ -349,9 +279,8 @@
+ 		if (ui.is_paused || ui.is_done()) return;
+ 		if (std::chrono::steady_clock::now() < observer_manual_override_until) return;
+ 		if (observer_last_frame_seen != -1 && ui.st.current_frame < observer_last_frame_seen) {
+-			reset_observer_runtime_state();
++			reset_observer_runtime_state(false);
+ 		} else if (ui.st.current_frame == observer_last_frame_seen) {
+-			observer_v3_last_update_frame = -1;
+ 			return;
+ 		}
+ 		observer_last_frame_seen = ui.st.current_frame;
+@@ -826,17 +755,14 @@
+ 		m->ui.request_redraw();
+ 		break;
+ 	case 3:
+-		m->ui.replay_frame = (int)value;
+-		if (m->ui.replay_frame < 0) m->ui.replay_frame = 0;
+-		if (m->ui.replay_frame > m->ui.replay_st.end_frame) m->ui.replay_frame = m->ui.replay_st.end_frame;
++	case 6: {
++		const int target = index == 3 ? int(value) : int(m->ui.replay_st.end_frame * value);
++		const int frame = std::max(0, std::min(target, m->ui.replay_st.end_frame));
++		if (frame != m->ui.replay_frame) m->reset_observer_runtime_state(false);
++		m->ui.replay_frame = frame;
+ 		m->ui.request_redraw();
+ 		break;
+-	case 6:
+-		m->ui.replay_frame = (int)(m->ui.replay_st.end_frame * value);
+-		if (m->ui.replay_frame < 0) m->ui.replay_frame = 0;
+-		if (m->ui.replay_frame > m->ui.replay_st.end_frame) m->ui.replay_frame = m->ui.replay_st.end_frame;
+-		m->ui.request_redraw();
+-		break;
++	}
+ 	}
+ }
+ 
+@@ -1165,13 +1091,15 @@
+ 		}
+ 		r.ground_cd = unit->ground_weapon_cooldown;
+ 		r.air_cd = unit->air_weapon_cooldown;
+-		r.attention = m->observer_v3_unit_has_combat_interest(unit);
++		r.attention = m->observer_unit_combat_score(unit) > 0.0;
+ 		r.score = score;
+ 		return r;
+ 	};
+ 
+ 	a_vector<unit_t*> eligible_units;
+-	m->observer_v3_collect_eligible_units(ptr(m->ui.st.visible_units), eligible_units);
++	for (unit_t* unit : ptr(m->ui.st.visible_units)) {
++		if (m->observer_v3_unit_eligible(unit)) eligible_units.push_back(unit);
++	}
+ 	unit_t* best_unit = nullptr;
+ 	unit_t* best_viewport_unit = nullptr;
+ 	unit_t* best_offscreen_unit = nullptr;
+@@ -1183,9 +1111,9 @@
+ 	int viewport_attention_count = 0;
+ 	for (unit_t* unit : eligible_units) {
+ 		if (!unit || !unit->sprite) continue;
+-		double score = m->observer_v3_effective_interest_score(unit);
++		double score = m->observer_unit_combat_score(unit);
+ 		bool in_viewport = m->observer_position_in_viewport(unit->sprite->position);
+-		bool attention = m->observer_v3_unit_has_combat_interest(unit);
++		bool attention = m->observer_unit_combat_score(unit) > 0.0;
+ 		if (attention) ++attention_count;
+ 		if (in_viewport) {
+ 			++viewport_count;
+@@ -1204,10 +1132,9 @@
+ 		}
+ 	}
+ 	auto now = std::chrono::steady_clock::now();
+-	bool live_viewport_fight = viewport_attention_count != 0;
+-	bool stale_viewport_fight_hold = !live_viewport_fight &&
+-		now < m->observer_v3_viewport_fight_hold_until;
+-	bool retain_viewport_fight = live_viewport_fight || (stale_viewport_fight_hold && best_viewport_score >= best_offscreen_score);
++	bool live_viewport_fight = m->observer_v3_last_live_viewport_fight;
++	bool stale_viewport_fight_hold = m->observer_v3_last_stale_viewport_fight_hold;
++	bool retain_viewport_fight = live_viewport_fight || stale_viewport_fight_hold;
+ 
+ 	bool has_nuke_dot = false;
+ 	bool nuke_dot_visible = false;
+@@ -1261,10 +1188,6 @@
+ 		m->observer_v3_nuke_hold_until == std::chrono::steady_clock::time_point::min()
+ 		? 0
+ 		: std::max<int64_t>(0, std::chrono::duration_cast<std::chrono::milliseconds>(m->observer_v3_nuke_hold_until - now).count());
+-	int64_t jump_cooldown_remaining_ms =
+-		m->observer_v3_jump_cooldown_until == std::chrono::steady_clock::time_point::min()
+-		? 0
+-		: std::max<int64_t>(0, std::chrono::duration_cast<std::chrono::milliseconds>(m->observer_v3_jump_cooldown_until - now).count());
+ 	std::ostringstream out;
+ 	out << "{"
+ 		<< "\"frame\":" << m->ui.st.current_frame << ","
+@@ -1282,6 +1205,10 @@
+ 		<< "\"lastAppliedScreenPosY\":" << m->observer_v3_last_applied_screen_pos.y << ","
+ 		<< "\"actualBestViewportScore\":" << m->observer_v3_last_best_viewport_score << ","
+ 		<< "\"actualBestOffscreenScore\":" << m->observer_v3_last_best_offscreen_score << ","
++		<< "\"viewportBattleUnits\":" << m->observer_battle_in_view.count << ","
++		<< "\"offscreenBattleUnits\":" << m->observer_battle_offscreen.count << ","
++		<< "\"offscreenBattleX\":" << m->observer_battle_offscreen.center.x << ","
++		<< "\"offscreenBattleY\":" << m->observer_battle_offscreen.center.y << ","
+ 		<< "\"actualLiveViewportFight\":" << (m->observer_v3_last_live_viewport_fight ? "true" : "false") << ","
+ 		<< "\"actualStaleViewportFightHold\":" << (m->observer_v3_last_stale_viewport_fight_hold ? "true" : "false") << ","
+ 		<< "\"actualApplyCenterReason\":" << m->observer_v3_last_apply_center_reason << ","
+@@ -1296,9 +1223,6 @@
+ 		<< "\"liveViewportFight\":" << (live_viewport_fight ? "true" : "false") << ","
+ 		<< "\"staleViewportFightHold\":" << (stale_viewport_fight_hold ? "true" : "false") << ","
+ 		<< "\"retainViewportFight\":" << (retain_viewport_fight ? "true" : "false") << ","
+-		<< "\"jumpCooldownActive\":" << (now < m->observer_v3_jump_cooldown_until ? "true" : "false") << ","
+-		<< "\"jumpCooldownRemainingMs\":" << jump_cooldown_remaining_ms << ","
+-		<< "\"lastJumpCooldownMs\":" << m->observer_v3_last_jump_cooldown_ms << ","
+ 		<< "\"nukeState\":{"
+ 			<< "\"holdRemainingMs\":" << nuke_hold_remaining_ms << ","
+ 			<< "\"holdPositionX\":" << m->observer_v3_nuke_hold_position.x << ","
+diff --git a/ui/observer_camera_v3.h b/ui/observer_camera_v3.h
+--- a/ui/observer_camera_v3.h
++++ b/ui/observer_camera_v3.h
+@@ -9,12 +9,6 @@
+ inline bool main_t::observer_position_in_viewport(xy pos) const {
+ 	return pos.x >= ui.screen_pos.x && pos.x <= ui.screen_pos.x + (int)ui.view_width &&
+ 		pos.y >= ui.screen_pos.y && pos.y <= ui.screen_pos.y + (int)ui.view_height;
+-}
+-
+-inline bool main_t::observer_position_in_middle_third(xy pos) const {
+-	xy center = observer_view_center_position();
+-	return std::abs(pos.x - center.x) <= (int)ui.view_width / 6 &&
+-		std::abs(pos.y - center.y) <= (int)ui.view_height / 6;
+ }
+ 
+ inline double main_t::observer_distance_sq(xy a, xy b) const {
+@@ -42,7 +36,6 @@
+ inline bool main_t::unit_has_v3_attention_status(unit_t* unit) {
+ 	if (!unit || !unit->sprite) return false;
+ 	return unit->ground_weapon_cooldown != 0 || unit->air_weapon_cooldown != 0 ||
+-		unit_is_under_attack(unit) ||
+ 		unit_is_under_dark_swarm_v3(unit) ||
+ 		unit_is_under_disruption_web_v3(unit) ||
+ 		unit->storm_timer != 0 ||
+@@ -62,59 +55,19 @@
+ 	return true;
+ }
+ 
+-inline bool main_t::observer_v3_unit_has_combat_interest(unit_t* unit) {
+-	if (!unit || !unit->sprite) return false;
+-	int unit_key = (int)ui.get_unit_id_32(unit).raw_value;
+-	if (unit_has_v3_attention_status(unit)) {
+-		observer_v3_combat_interest_until_frame[unit_key] = ui.st.current_frame + 96;
+-		return true;
+-	}
+-	auto it = observer_v3_combat_interest_until_frame.find(unit_key);
+-	return it != observer_v3_combat_interest_until_frame.end() && ui.st.current_frame <= it->second;
+-}
+-
+-inline int main_t::observer_v3_combat_cluster_count(unit_t* unit, const a_vector<unit_t*>& eligible_units) {
+-	if (!unit || !unit->sprite || !observer_v3_unit_has_combat_interest(unit)) return 0;
+-	int count = 0;
+-	double radius_sq = 192.0 * 192.0;
+-	for (unit_t* other : eligible_units) {
+-		if (!other || !other->sprite) continue;
+-		if (!observer_v3_unit_has_combat_interest(other)) continue;
+-		if (observer_distance_sq(unit->sprite->position, other->sprite->position) <= radius_sq) ++count;
+-	}
+-	return count;
+-}
+-
+-inline xy main_t::observer_v3_clamp_target_center(xy target) const {
+-	xy screen_pos = target - observer_view_center_offset();
+-	if (screen_pos.y + (int)ui.view_height > ui.game_st.map_height) screen_pos.y = ui.game_st.map_height - ui.view_height;
+-	if (screen_pos.y < 0) screen_pos.y = 0;
+-	if (screen_pos.x + (int)ui.view_width > ui.game_st.map_width) screen_pos.x = ui.game_st.map_width - ui.view_width;
+-	if (screen_pos.x < 0) screen_pos.x = 0;
+-	return screen_pos + observer_view_center_offset();
+-}
+-
+-inline bool main_t::observer_v3_pan_would_break_hysteresis(unit_t* unit, xy target) const {
+-	if (!unit || !unit->sprite) return false;
+-	if (!observer_position_in_middle_third(unit->sprite->position)) return false;
+-	xy clamped_target = observer_v3_clamp_target_center(target);
+-	return std::abs(unit->sprite->position.x - clamped_target.x) > (int)ui.view_width / 6 ||
+-		std::abs(unit->sprite->position.y - clamped_target.y) > (int)ui.view_height / 6;
+-}
+-
+-inline void main_t::observer_v3_apply_center(xy pos, bool reset_velocity) {
+-	if (reset_velocity) {
+-		observer_v3_velocity_x = 0.0;
+-		observer_v3_velocity_y = 0.0;
+-	}
++inline double main_t::observer_unit_combat_score(unit_t* unit) const {
++	const int key = (int)ui.get_unit_id_32(unit).raw_value;
++	const auto found = observer_combat_units.find(key);
++	if (found == observer_combat_units.end() || ui.st.current_frame > found->second.until_frame) return 0.0;
++	return found->second.score;
++}
++
++inline void main_t::observer_v3_apply_center(xy pos) {
+ 	observer_v3_last_apply_center_input_position = pos;
+ 	ui.screen_pos = pos - observer_view_center_offset();
+ 	observer_v3_last_apply_center_unclamped_screen_pos = ui.screen_pos;
+ 	clamp_screen_pos();
+-	observer_current_camera_position = observer_view_center_position();
+-	observer_focus_position = observer_current_camera_position;
+-	observer_v3_camera_x = (double)observer_current_camera_position.x;
+-	observer_v3_camera_y = (double)observer_current_camera_position.y;
++	observer_v3_last_applied_screen_pos = ui.screen_pos;
+ }
+ 
+ inline bool main_t::observer_v3_focus_nukes(std::chrono::steady_clock::time_point now) {
+@@ -127,7 +80,7 @@
+ 			observer_v3_nuke_hold_position = nuke_target;
+ 			observer_v3_nuke_hold_until = now + std::chrono::seconds(6);
+ 			observer_v3_last_apply_center_reason = 1;
+-			observer_v3_apply_center(observer_v3_nuke_hold_position, true);
++			observer_v3_apply_center(observer_v3_nuke_hold_position);
+ 			return true;
+ 		}
+ 		return false;
+@@ -135,7 +88,7 @@
+ 	if (maybe_focus_visible_falling_nuke(ptr(ui.st.visible_units))) return true;
+ 	if (now < observer_v3_nuke_hold_until) {
+ 		observer_v3_last_apply_center_reason = 2;
+-		observer_v3_apply_center(observer_v3_nuke_hold_position, true);
++		observer_v3_apply_center(observer_v3_nuke_hold_position);
+ 		return true;
+ 	}
+ 
+@@ -175,466 +128,196 @@
+ 				(nuke_dot_position.y + nearest_ghost->sprite->position.y) / 2);
+ 		}
+ 		observer_v3_last_apply_center_reason = 4;
+-		observer_v3_apply_center(nuke_dot_position, true);
++		observer_v3_apply_center(nuke_dot_position);
+ 		return true;
+ 	}
+ 	if (!nearest_ghost || !nearest_ghost->sprite) return false;
+ 	observer_v3_last_apply_center_reason = 3;
+-	observer_v3_apply_center(nearest_ghost->sprite->position, true);
++	observer_v3_apply_center(nearest_ghost->sprite->position);
+ 	return true;
+ }
+ 
+-inline double main_t::observer_v3_compute_interest(unit_t* unit) {
+-	int unit_key = (int)ui.get_unit_id_32(unit).raw_value;
+-	bool is_building = ui.ut_building(unit);
+-	bool is_worker = ui.ut_worker(unit);
+-	bool is_supply_building = ui.unit_is(unit, UnitTypes::Terran_Supply_Depot) || ui.unit_is(unit, UnitTypes::Protoss_Pylon);
+-	bool seen_in_viewport = observer_v3_ever_viewport_visible[unit_key];
+-	if (observer_position_in_viewport(unit->sprite->position)) {
+-		observer_v3_ever_viewport_visible[unit_key] = true;
+-		observer_v3_last_viewport_frame[unit_key] = ui.st.current_frame;
+-		seen_in_viewport = true;
+-	}
+-	int last_viewport_frame = seen_in_viewport ? observer_v3_last_viewport_frame[unit_key] : 0;
+-	int frames_since_viewport = seen_in_viewport ? ui.st.current_frame - last_viewport_frame : ui.st.current_frame;
+-	if (frames_since_viewport < 0) frames_since_viewport = 0;
+-	bool has_combat_interest = observer_v3_unit_has_combat_interest(unit);
+-	double score =
+-		(1.0 +
+-			((is_building || is_worker) ? 0.0 : 1.0) +
+-			((seen_in_viewport || !is_building || is_supply_building) ? 0.0 : 2.0) +
+-			(has_combat_interest ? 100.0 : 0.0)) *
+-		(1.0 + std::min(2.0, 0.002 * (double)frames_since_viewport));
+-	observer_v3_interest_scores[unit_key] = score;
+-	return score;
+-}
+-
+-inline double main_t::observer_v3_effective_interest_score(unit_t* unit) {
+-	int unit_key = (int)ui.get_unit_id_32(unit).raw_value;
+-	bool has_combat_interest = observer_v3_unit_has_combat_interest(unit);
+-	auto it = observer_v3_interest_scores.find(unit_key);
+-	if (it == observer_v3_interest_scores.end()) return observer_v3_compute_interest(unit);
+-	if (has_combat_interest || it->second > 100.0 || observer_position_in_viewport(unit->sprite->position)) {
+-		return observer_v3_compute_interest(unit);
+-	}
+-	return it->second;
+-}
+-
+-template <typename T>
+-inline void main_t::observer_v3_collect_eligible_units(T&& list, a_vector<unit_t*>& out) {
+-	for (unit_t* unit : list) {
++inline void main_t::observer_collect_battles(int frame) {
++	struct battle_cell {
++		double weight = 0.0;
++		double x = 0.0;
++		double y = 0.0;
++		int count = 0;
++		unsigned owners = 0;
++	};
++	// Score overlapping neighborhoods so a fight across a cell boundary stays together.
++	constexpr int cell_size = 128;
++	const int columns = (int(ui.game_st.map_width) + cell_size - 1) / cell_size;
++	const int rows = (int(ui.game_st.map_height) + cell_size - 1) / cell_size;
++	std::vector<battle_cell> cells(columns * rows);
++	std::unordered_map<int, observer_combat_unit> combat_units;
++	combat_units.reserve(observer_combat_units.size());
++	for (unit_t* unit : ptr(ui.st.visible_units)) {
+ 		if (!observer_v3_unit_eligible(unit)) continue;
+-		out.push_back(unit);
+-	}
+-}
+-
+-inline void main_t::observer_v3_update_interest_queue(const a_vector<unit_t*>& eligible_units, int frame_delta) {
+-	if (eligible_units.empty()) {
+-		observer_v3_interest_cursor = 0;
++		const auto key = int(ui.get_unit_id_32(unit).raw_value);
++		const auto old = observer_combat_units.find(key);
++		const int health = unit_total_health(unit);
++		const int damage = old == observer_combat_units.end() ? 0 : std::max(0, old->second.health - health);
++		auto& combat = combat_units[key];
++		combat.health = health;
++		if (old != observer_combat_units.end() && old->second.until_frame >= frame) {
++			combat.until_frame = old->second.until_frame;
++			combat.score = old->second.score;
++		}
++		// Cooldowns, spells and health loss are direct signals. Keep them briefly
++		// across weapon cycles, with larger weights for damaged workers/buildings.
++		if (damage || unit_has_v3_attention_status(unit)) {
++			const double base = ui.ut_worker(unit) ? 0.5 : 1.0;
++			const double impact = ui.ut_worker(unit) || ui.ut_building(unit) ? 2.0 : 1.0;
++			combat.until_frame = frame + 32;
++			combat.score = std::max(combat.score * 0.8, base + impact * std::min(damage, 48) / 24.0);
++		}
++		if (combat.score == 0.0) continue;
++		const xy pos = unit->sprite->position;
++		const int x = pos.x / cell_size;
++		const int y = pos.y / cell_size;
++		if (x < 0 || y < 0 || x >= columns || y >= rows) continue;
++		auto& cell = cells[y * columns + x];
++		cell.weight += combat.score;
++		cell.x += pos.x * combat.score;
++		cell.y += pos.y * combat.score;
++		++cell.count;
++		cell.owners |= 1u << unit->owner;
++	}
++	observer_combat_units.swap(combat_units);
++
++	observer_battle_in_view = {};
++	observer_battle_offscreen = {};
++	const bool tracking_battle = observer_last_battle_frame >= 0 &&
++		frame - observer_last_battle_frame <= 5 * observer_frames_per_second;
++	for (int y = 0; y < rows; ++y) {
++		for (int x = 0; x < columns; ++x) {
++			if (!cells[y * columns + x].count) continue;
++			battle_cell area;
++			for (int ny = std::max(0, y - 1); ny < std::min(rows, y + 2); ++ny) {
++				for (int nx = std::max(0, x - 1); nx < std::min(columns, x + 2); ++nx) {
++					const auto& cell = cells[ny * columns + nx];
++					area.weight += cell.weight;
++					area.x += cell.x;
++					area.y += cell.y;
++					area.count += cell.count;
++					area.owners |= cell.owners;
++				}
++			}
++			// Require activity from opposing players before an area can move the camera.
++			bool opposed = false;
++			for (int a = 0; a < 12 && !opposed; ++a) {
++				if (!(area.owners & (1u << a))) continue;
++				for (int b = a + 1; b < 12; ++b) {
++					if ((area.owners & (1u << b)) && !ui.st.alliances[a][b]) {
++						opposed = true;
++						break;
++					}
++				}
++			}
++			if (!opposed) continue;
++			const xy center(int(std::lround(area.x / area.weight)), int(std::lround(area.y / area.weight)));
++			const bool near_focus = tracking_battle &&
++				observer_distance_sq(center, observer_v3_last_target_position) <= observer_battle_radius * observer_battle_radius;
++			auto& best = observer_position_in_viewport(center) || near_focus ? observer_battle_in_view : observer_battle_offscreen;
++			if (area.weight > best.score) best = {center, area.weight, area.count};
++		}
++	}
++}
++
++inline bool main_t::observer_should_cut(int frame) const {
++	const auto& next = observer_battle_offscreen;
++	const auto& current = observer_battle_in_view;
++	const bool urgent = next.score >= 18.0 && next.score > current.score * 2.0;
++	if (next.score <= 0.0 || next.score <= current.score * 1.5) return false;
++	if (!urgent && (observer_v3_last_live_viewport_fight || observer_v3_last_stale_viewport_fight_hold)) return false;
++	if (!urgent && frame - observer_last_scene_change < 8 * observer_frames_per_second) return false;
++	const bool returning = observer_has_previous_scene &&
++		observer_distance_sq(next.center, observer_previous_scene.center) <=
++		observer_battle_radius * observer_battle_radius;
++	if (returning && frame - observer_last_scene_change < 15 * observer_frames_per_second &&
++		(!urgent || next.score < 2.0 * observer_previous_scene.score)) return false;
++	return true;
++}
++
++inline void main_t::update_observer_camera_v3(std::chrono::steady_clock::time_point now) {
++	const int frame = ui.st.current_frame;
++	const int motion_frames = observer_last_motion_frame < 0 ? 1 :
++		std::min(6, frame - observer_last_motion_frame);
++	observer_last_motion_frame = frame;
++	observer_v3_last_action = 0;
++	if (observer_v3_focus_nukes(now)) {
++		observer_pending_since = -1;
++		observer_last_battle_frame = -1;
++		observer_last_sample_frame = -1;
++		observer_combat_units.clear();
++		observer_center_on_start = false;
++		observer_last_scene_change = frame;
+ 		return;
+ 	}
+-	if (observer_v3_interest_cursor >= eligible_units.size()) observer_v3_interest_cursor = 0;
+-	if (frame_delta < 1) frame_delta = 1;
+-	size_t updates = std::min<size_t>(eligible_units.size(), (size_t)frame_delta * 50);
+-	for (size_t i = 0; i != updates; ++i) {
+-		size_t index = (observer_v3_interest_cursor + i) % eligible_units.size();
+-		observer_v3_compute_interest(eligible_units[index]);
+-	}
+-	observer_v3_interest_cursor = (observer_v3_interest_cursor + updates) % eligible_units.size();
+-}
+-
+-inline bool main_t::observer_v3_focus_startup_interest() {
+-	a_vector<unit_t*> eligible_units;
+-	observer_v3_collect_eligible_units(ptr(ui.st.visible_units), eligible_units);
+-	if (eligible_units.empty()) return false;
+-
+-	xy startup_target{};
+-	int startup_owner = -1;
+-	for (int owner = 0; owner != 12; ++owner) {
+-		if (!observer_has_start_location(owner)) continue;
+-		startup_owner = owner;
+-		startup_target = observer_player_start_location(owner);
+-		break;
+-	}
+-	if (startup_owner != -1) {
+-		unit_t* nearest_owned_unit = nullptr;
+-		double nearest_owned_unit_distance = std::numeric_limits<double>::max();
+-		for (unit_t* unit : eligible_units) {
+-			if (!unit || !unit->sprite || unit->owner != startup_owner) continue;
+-			double distance = observer_distance_sq(unit->sprite->position, startup_target);
+-			if (distance < nearest_owned_unit_distance) {
+-				nearest_owned_unit_distance = distance;
+-				nearest_owned_unit = unit;
+-			}
+-		}
+-		if (nearest_owned_unit && nearest_owned_unit->sprite) {
+-			startup_target = nearest_owned_unit->sprite->position;
+-		}
+-	}
+-	if (startup_target == xy()) {
+-		unit_t* best_unit = nullptr;
+-		double best_score = -1.0;
+-		int best_cluster_count = -1;
+-		for (unit_t* unit : eligible_units) {
+-			if (!unit || !unit->sprite) continue;
+-			double score = observer_v3_compute_interest(unit);
+-			bool has_combat_interest = observer_v3_unit_has_combat_interest(unit);
+-			int cluster_count = has_combat_interest ? observer_v3_combat_cluster_count(unit, eligible_units) : 0;
+-			if (
+-				score > best_score ||
+-				(score == best_score && has_combat_interest && cluster_count > best_cluster_count)
+-			) {
+-				best_score = score;
+-				best_unit = unit;
+-				best_cluster_count = cluster_count;
+-			}
+-		}
+-		if (!best_unit || !best_unit->sprite) return false;
+-		startup_target = best_unit->sprite->position;
+-	}
+-
+-	observer_v3_startup_focus_pending = false;
+-	observer_v3_last_action = 2;
+-	observer_v3_last_target_position = startup_target;
+-	observer_v3_last_apply_center_reason = 7;
+-	observer_v3_apply_center(startup_target, true);
+-	return true;
+-}
+-
+-inline int main_t::observer_v3_try_jump_to_interest(const a_vector<unit_t*>& eligible_units, std::chrono::steady_clock::time_point now, xy& direct_pan_target, double& direct_pan_score, double& best_viewport_score, bool live_viewport_fight, bool stale_viewport_fight_hold) {
+-	if (now < observer_v3_jump_cooldown_until) return 0;
+-	auto set_jump_cooldown = [&](double best_viewport_score_value, bool viewport_has_combat_interest, bool target_has_combat_interest) {
+-		double cooldown_seconds = (!viewport_has_combat_interest && target_has_combat_interest)
+-			? 2.0
+-			: (5.0 + std::min(5.0, best_viewport_score_value));
+-		observer_v3_last_jump_cooldown_ms = (int64_t)std::llround(cooldown_seconds * 1000.0);
+-		observer_v3_jump_cooldown_until = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+-			std::chrono::duration<double>(cooldown_seconds));
+-	};
+-	unit_t* best_unit = nullptr;
+-	unit_t* best_offscreen_unit = nullptr;
+-	double best_score = -1.0;
+-	direct_pan_score = 0.0;
+-	best_viewport_score = 0.0;
+-	double best_offscreen_score = 0.0;
+-	int best_cluster_count = -1;
+-	int best_offscreen_cluster_count = -1;
+-	bool viewport_has_combat_interest = false;
+-	for (unit_t* unit : eligible_units) {
+-		double score = observer_v3_effective_interest_score(unit);
+-		bool in_viewport = observer_position_in_viewport(unit->sprite->position);
+-		bool has_combat_interest = observer_v3_unit_has_combat_interest(unit);
+-		int cluster_count = has_combat_interest ? observer_v3_combat_cluster_count(unit, eligible_units) : 0;
+-		if (in_viewport && has_combat_interest) viewport_has_combat_interest = true;
+-		if (in_viewport && score > best_viewport_score) best_viewport_score = score;
+-		if (!in_viewport && (
+-			score > best_offscreen_score ||
+-			(score == best_offscreen_score && has_combat_interest && cluster_count > best_offscreen_cluster_count)
+-		)) {
+-			best_offscreen_score = score;
+-			best_offscreen_unit = unit;
+-			best_offscreen_cluster_count = cluster_count;
+-		}
+-		if (
+-			score > best_score ||
+-			(score == best_score && has_combat_interest && cluster_count > best_cluster_count)
+-		) {
+-			best_score = score;
+-			best_unit = unit;
+-			best_cluster_count = cluster_count;
+-		}
+-	}
+-	observer_v3_last_best_offscreen_score = best_offscreen_score;
+-	if (!best_unit || !best_unit->sprite) return 0;
+-	bool much_stronger_offscreen = best_offscreen_score > best_viewport_score * 2.0;
+-	if (observer_position_in_viewport(best_unit->sprite->position)) {
+-		if (best_offscreen_unit && best_offscreen_unit->sprite && much_stronger_offscreen) {
+-			observer_v3_last_apply_center_reason = 5;
+-			observer_v3_apply_center(best_offscreen_unit->sprite->position, true);
+-			set_jump_cooldown(best_viewport_score, viewport_has_combat_interest, observer_v3_unit_has_combat_interest(best_offscreen_unit));
+-			return 2;
+-		}
+-		direct_pan_target = best_unit->sprite->position;
+-		direct_pan_score = best_score;
+-		return 1;
+-	}
+-	if (live_viewport_fight && !much_stronger_offscreen) return 0;
+-	if (stale_viewport_fight_hold && best_viewport_score >= best_offscreen_score) return 0;
+-	observer_v3_last_apply_center_reason = 6;
+-	observer_v3_apply_center(best_unit->sprite->position, true);
+-	set_jump_cooldown(best_viewport_score, viewport_has_combat_interest, observer_v3_unit_has_combat_interest(best_unit));
+-	return 2;
+-}
+-
+-inline void main_t::observer_v3_update_motion(std::chrono::steady_clock::time_point now) {
+-	double dt = observer_v3_last_update_frame == -1
+-		? (1.0 / 24.0)
+-		: (double)(ui.st.current_frame - observer_v3_last_update_frame) / 24.0;
+-	int frame_delta = observer_v3_last_update_frame == -1 ? 1 : ui.st.current_frame - observer_v3_last_update_frame;
+-	if (frame_delta < 1) frame_delta = 1;
+-	if (dt < 0.0) dt = 0.0;
+-	if (dt > 0.25) dt = 0.25;
+-	observer_v3_last_update_frame = ui.st.current_frame;
+-	observer_v3_last_action = 0;
+-	observer_v3_last_target_position = observer_current_camera_position;
+-	double max_pan_accel = 64.0;
+-	double speed_scale = std::max(1.0 / 128.0, ui.game_speed.raw_value / 256.0);
+-	double brake_accel = 4.0 * 24.0 * speed_scale;
+-	double full_pull_for_max_accel = 128.0;
+-	double max_velocity = 9.6 * (1000.0 / 42.0) * speed_scale;
+-
+-	a_vector<unit_t*> eligible_units;
+-	observer_v3_collect_eligible_units(ptr(ui.st.visible_units), eligible_units);
+-	observer_v3_update_interest_queue(eligible_units, frame_delta);
+-	if (eligible_units.empty()) {
+-		double velocity_length = std::sqrt(observer_v3_velocity_x * observer_v3_velocity_x + observer_v3_velocity_y * observer_v3_velocity_y);
+-		if (velocity_length > 0.0) {
+-			double decel = brake_accel * dt;
+-			double next_length = std::max(0.0, velocity_length - decel);
+-			double scale = velocity_length == 0.0 ? 0.0 : next_length / velocity_length;
+-			observer_v3_velocity_x *= scale;
+-			observer_v3_velocity_y *= scale;
+-		}
+-	} else {
+-		xy direct_pan_target{};
+-		double direct_pan_score = 0.0;
+-		double best_viewport_score = 0.0;
+-		int viewport_attention_count = 0;
+-		auto brake_velocity = [&](double brake_scale) {
+-			if (brake_scale <= 0.0) return;
+-			double velocity_length = std::sqrt(observer_v3_velocity_x * observer_v3_velocity_x + observer_v3_velocity_y * observer_v3_velocity_y);
+-			if (velocity_length <= 0.0) return;
+-			double decel = brake_accel * brake_scale * dt;
+-			double next_length = std::max(0.0, velocity_length - decel);
+-			double scale = velocity_length == 0.0 ? 0.0 : next_length / velocity_length;
+-			observer_v3_velocity_x *= scale;
+-			observer_v3_velocity_y *= scale;
+-		};
+-		auto clamp_velocity = [&](double& velocity_x, double& velocity_y) {
+-			double velocity_length = std::sqrt(velocity_x * velocity_x + velocity_y * velocity_y);
+-			if (velocity_length > max_velocity && velocity_length > 0.0) {
+-				double scale = max_velocity / velocity_length;
+-				velocity_x *= scale;
+-				velocity_y *= scale;
+-			}
+-		};
+-		auto should_refuse_pan_target = [&](xy target) {
+-			for (unit_t* unit : eligible_units) {
+-				if (!unit || !unit->sprite) continue;
+-				if (!observer_v3_unit_has_combat_interest(unit)) continue;
+-				if (observer_v3_pan_would_break_hysteresis(unit, target)) return true;
+-			}
+-			return false;
+-		};
+-		for (unit_t* unit : eligible_units) {
+-			if (!unit || !unit->sprite) continue;
+-			if (!observer_position_in_viewport(unit->sprite->position)) continue;
+-			if (!observer_v3_unit_has_combat_interest(unit)) continue;
+-			if (ui.ut_worker(unit)) continue;
+-			if (!ui.unit_can_attack(unit)) continue;
+-			++viewport_attention_count;
+-		}
+-		if (viewport_attention_count != 0) {
+-			observer_v3_viewport_fight_hold_until = now + std::chrono::seconds(6);
+-		}
+-		bool live_viewport_fight = viewport_attention_count != 0;
+-		bool stale_viewport_fight_hold = !live_viewport_fight && now < observer_v3_viewport_fight_hold_until;
+-		observer_v3_last_best_viewport_score = best_viewport_score;
+-		observer_v3_last_best_offscreen_score = 0.0;
+-		observer_v3_last_live_viewport_fight = live_viewport_fight;
+-		observer_v3_last_stale_viewport_fight_hold = stale_viewport_fight_hold;
+-		int jump_action = observer_v3_try_jump_to_interest(eligible_units, now, direct_pan_target, direct_pan_score, best_viewport_score, live_viewport_fight, stale_viewport_fight_hold);
+-		observer_v3_last_best_viewport_score = best_viewport_score;
+-		if (jump_action == 0 || jump_action == 1) {
+-			double focus_weight_sum = 0.0;
+-			double focus_weighted_x = 0.0;
+-			double focus_weighted_y = 0.0;
+-			double pull_sum_x = 0.0;
+-			double pull_sum_y = 0.0;
+-			bool has_focus_target = false;
+-			xy focus_target = observer_current_camera_position;
+-			xy camera_center = xy((int)std::lround(observer_v3_camera_x), (int)std::lround(observer_v3_camera_y));
+-			double max_pull_x = (double)ui.view_width;
+-			double max_pull_y = (double)ui.view_height;
+-			double hysteresis_x = (double)ui.view_width / 6.0;
+-			double hysteresis_y = (double)ui.view_height / 6.0;
+-			double pull_band_x = std::max(1.0, max_pull_x - hysteresis_x);
+-			double pull_band_y = std::max(1.0, max_pull_y - hysteresis_y);
+-			double remaining_jump_cooldown = std::max(
+-				0.0,
+-				std::chrono::duration_cast<std::chrono::duration<double>>(observer_v3_jump_cooldown_until - now).count());
+-			double best_offscreen_high_interest_score = 0.0;
+-			xy best_offscreen_high_interest_target{};
+-			bool use_high_interest_only = false;
+-			for (unit_t* unit : eligible_units) {
+-				if (!unit || !unit->sprite) continue;
+-				if (observer_position_in_viewport(unit->sprite->position)) continue;
+-				double score = observer_v3_effective_interest_score(unit);
+-				if (score > best_offscreen_high_interest_score) {
+-					best_offscreen_high_interest_score = score;
+-					best_offscreen_high_interest_target = unit->sprite->position;
+-				}
+-			}
+-			if (!live_viewport_fight && best_offscreen_high_interest_score > 100.0 && best_offscreen_high_interest_score > best_viewport_score) {
+-				use_high_interest_only = true;
+-			}
+-			auto pull_band_weight = [&](double normalized_distance) {
+-				if (normalized_distance <= 0.0 || normalized_distance >= 1.0) return 0.0;
+-				return 4.0 * normalized_distance * (1.0 - normalized_distance);
+-			};
+-			auto accumulate_pull = [&](xy target, double score, double offscreen_fade) {
+-				double dx = (double)target.x - camera_center.x;
+-				double dy = (double)target.y - camera_center.y;
+-				if (std::abs(dx) > max_pull_x || std::abs(dy) > max_pull_y) return;
+-				double distance_from_hysteresis_x = std::max(0.0, std::abs(dx) - hysteresis_x);
+-				double distance_from_hysteresis_y = std::max(0.0, std::abs(dy) - hysteresis_y);
+-				double normalized_pull_distance = std::max(
+-					distance_from_hysteresis_x / pull_band_x,
+-					distance_from_hysteresis_y / pull_band_y);
+-				double band_weight = pull_band_weight(normalized_pull_distance);
+-				if (band_weight <= 0.0) return;
+-				double unit_pull = score * band_weight * offscreen_fade;
+-				if (unit_pull <= 0.0) return;
+-				double distance = std::sqrt(dx * dx + dy * dy);
+-				if (distance <= 0.0) return;
+-				pull_sum_x += (dx / distance) * unit_pull;
+-				pull_sum_y += (dy / distance) * unit_pull;
+-				focus_weight_sum += unit_pull;
+-				focus_weighted_x += unit_pull * target.x;
+-				focus_weighted_y += unit_pull * target.y;
+-			};
+-			if (jump_action == 1) {
+-				has_focus_target = true;
+-				focus_target = direct_pan_target;
+-				accumulate_pull(direct_pan_target, direct_pan_score, 1.0);
+-			} else {
+-				for (unit_t* unit : eligible_units) {
+-					if (!unit || !unit->sprite) continue;
+-					double score = observer_v3_effective_interest_score(unit);
+-					if (live_viewport_fight && !observer_position_in_viewport(unit->sprite->position)) continue;
+-					if (live_viewport_fight && !observer_v3_unit_has_combat_interest(unit)) continue;
+-					if (use_high_interest_only && score <= 100.0) continue;
+-					double dx = (double)unit->sprite->position.x - camera_center.x;
+-					double dy = (double)unit->sprite->position.y - camera_center.y;
+-					if (std::abs(dx) > max_pull_x || std::abs(dy) > max_pull_y) continue;
+-					double dx_bounds = 0.0;
+-					if (unit->sprite->position.x < ui.screen_pos.x) dx_bounds = (double)ui.screen_pos.x - unit->sprite->position.x;
+-					else if (unit->sprite->position.x > ui.screen_pos.x + (int)ui.view_width) dx_bounds = unit->sprite->position.x - (ui.screen_pos.x + (int)ui.view_width);
+-					double dy_bounds = 0.0;
+-					if (unit->sprite->position.y < ui.screen_pos.y) dy_bounds = (double)ui.screen_pos.y - unit->sprite->position.y;
+-					else if (unit->sprite->position.y > ui.screen_pos.y + (int)ui.view_height) dy_bounds = unit->sprite->position.y - (ui.screen_pos.y + (int)ui.view_height);
+-					double distance_to_bounds = std::sqrt(dx_bounds * dx_bounds + dy_bounds * dy_bounds);
+-					double time_to_viewport = max_velocity > 0.0 ? distance_to_bounds / max_velocity : 0.0;
+-					double offscreen_fade = 1.0;
+-					if (distance_to_bounds > 0.0) {
+-						double zero_weight_time = std::max(0.0, remaining_jump_cooldown - 2.0);
+-						if (zero_weight_time <= 0.0 || time_to_viewport >= zero_weight_time) continue;
+-						offscreen_fade = zero_weight_time > 0.0 ? (zero_weight_time - time_to_viewport) / zero_weight_time : 0.0;
+-					}
+-					accumulate_pull(unit->sprite->position, score, offscreen_fade);
+-				}
+-				if (focus_weight_sum > 0.0) {
+-					has_focus_target = true;
+-					focus_target = xy((int)std::lround(focus_weighted_x / focus_weight_sum), (int)std::lround(focus_weighted_y / focus_weight_sum));
+-				} else if (use_high_interest_only) {
+-					has_focus_target = true;
+-					focus_target = best_offscreen_high_interest_target;
+-				}
+-			}
+-			double pull_length = std::sqrt(pull_sum_x * pull_sum_x + pull_sum_y * pull_sum_y);
+-			double accel_scale = std::min(1.0, pull_length / full_pull_for_max_accel);
+-			double accel_x = 0.0;
+-			double accel_y = 0.0;
+-			if (pull_length > 0.0 && accel_scale > 0.0) {
+-				accel_x = (pull_sum_x / pull_length) * (max_pan_accel * accel_scale);
+-				accel_y = (pull_sum_y / pull_length) * (max_pan_accel * accel_scale);
+-			}
+-			double velocity_length = std::sqrt(observer_v3_velocity_x * observer_v3_velocity_x + observer_v3_velocity_y * observer_v3_velocity_y);
+-			double braking_scale = std::max(0.0, 1.0 - accel_scale);
+-			if (has_focus_target && velocity_length > 0.0 && brake_accel > 0.0) {
+-				double velocity_dir_x = observer_v3_velocity_x / velocity_length;
+-				double velocity_dir_y = observer_v3_velocity_y / velocity_length;
+-				double focus_dx = (double)focus_target.x - observer_v3_camera_x;
+-				double focus_dy = (double)focus_target.y - observer_v3_camera_y;
+-				double projected_distance = focus_dx * velocity_dir_x + focus_dy * velocity_dir_y;
+-				double focal_radius_along_velocity = std::abs(velocity_dir_x) * hysteresis_x + std::abs(velocity_dir_y) * hysteresis_y;
+-				double distance_to_focus_boundary = projected_distance - focal_radius_along_velocity;
+-				double stopping_distance = velocity_length * velocity_length / (2.0 * brake_accel);
+-				double arrival_braking_scale = 0.0;
+-				if (distance_to_focus_boundary <= 0.0) {
+-					arrival_braking_scale = 1.0;
+-				} else if (stopping_distance > distance_to_focus_boundary) {
+-					arrival_braking_scale = std::min(1.0, (stopping_distance - distance_to_focus_boundary) / std::max(1.0, stopping_distance));
+-				}
+-				if (arrival_braking_scale > braking_scale) braking_scale = arrival_braking_scale;
+-			}
+-			double candidate_velocity_x = observer_v3_velocity_x + accel_x * dt;
+-			double candidate_velocity_y = observer_v3_velocity_y + accel_y * dt;
+-			if (braking_scale > 0.0) {
+-				double candidate_velocity_length = std::sqrt(candidate_velocity_x * candidate_velocity_x + candidate_velocity_y * candidate_velocity_y);
+-				if (candidate_velocity_length > 0.0) {
+-					double brake_amount = brake_accel * braking_scale * dt;
+-					double next_length = std::max(0.0, candidate_velocity_length - brake_amount);
+-					double scale = next_length / candidate_velocity_length;
+-					candidate_velocity_x *= scale;
+-					candidate_velocity_y *= scale;
+-				}
+-			}
+-			clamp_velocity(candidate_velocity_x, candidate_velocity_y);
+-			xy candidate_target = observer_v3_clamp_target_center(xy(
+-				(int)std::lround(observer_v3_camera_x + candidate_velocity_x * dt),
+-				(int)std::lround(observer_v3_camera_y + candidate_velocity_y * dt)));
+-			if (has_focus_target && should_refuse_pan_target(candidate_target)) {
+-				observer_v3_last_target_position = observer_current_camera_position;
+-				brake_velocity(1.0);
+-			} else {
+-				if (has_focus_target) {
+-					observer_v3_last_action = jump_action == 1 ? 1 : 3;
+-					observer_v3_last_target_position = focus_target;
+-					observer_focus_position = focus_target;
+-				}
+-				observer_v3_velocity_x = candidate_velocity_x;
+-				observer_v3_velocity_y = candidate_velocity_y;
+-			}
+-		} else if (jump_action == 2) {
+-			observer_v3_last_action = 2;
+-			observer_v3_last_target_position = observer_current_camera_position;
+-		}
+-	}
+-
+-	double velocity_length = std::sqrt(observer_v3_velocity_x * observer_v3_velocity_x + observer_v3_velocity_y * observer_v3_velocity_y);
+-	if (velocity_length > max_velocity && velocity_length > 0.0) {
+-		double scale = max_velocity / velocity_length;
+-		observer_v3_velocity_x *= scale;
+-		observer_v3_velocity_y *= scale;
+-	}
+-
+-	observer_v3_camera_x += observer_v3_velocity_x * dt;
+-	observer_v3_camera_y += observer_v3_velocity_y * dt;
+-	observer_current_camera_position = xy((int)std::lround(observer_v3_camera_x), (int)std::lround(observer_v3_camera_y));
+-	ui.screen_pos = observer_current_camera_position - observer_view_center_offset();
+-	clamp_screen_pos();
+-	observer_v3_last_applied_screen_pos = ui.screen_pos;
+-	observer_current_camera_position = observer_view_center_position();
+-	observer_focus_position = observer_current_camera_position;
+-	observer_v3_camera_x = (double)observer_current_camera_position.x;
+-	observer_v3_camera_y = (double)observer_current_camera_position.y;
+-}
+-
+-inline void main_t::update_observer_camera_v3(std::chrono::steady_clock::time_point now) {
+-	initialize_observer_camera();
+-	if (observer_v3_last_update_frame == -1) {
+-		observer_v3_camera_x = (double)observer_current_camera_position.x;
+-		observer_v3_camera_y = (double)observer_current_camera_position.y;
+-	}
+-	if (observer_v3_focus_nukes(now)) {
+-		observer_v3_last_update_frame = ui.st.current_frame;
+-		return;
+-	}
+-	if (observer_v3_startup_focus_pending && observer_v3_focus_startup_interest()) {
+-		observer_v3_jump_cooldown_until = now + std::chrono::seconds(2);
+-		observer_v3_last_update_frame = ui.st.current_frame;
+-		return;
+-	}
+-	observer_v3_update_motion(now);
+-}
++	if (observer_last_scene_change < 0) {
++		observer_last_scene_change = frame;
++		if (observer_center_on_start) {
++			for (int owner = 0; owner != 12; ++owner) {
++				if (!observer_has_start_location(owner)) continue;
++				observer_v3_last_apply_center_reason = 7;
++				observer_v3_apply_center(observer_player_start_location(owner));
++				break;
++			}
++		}
++	}
++
++	if (observer_last_sample_frame < 0 || frame - observer_last_sample_frame >= observer_battle_sample_frames) {
++		observer_last_sample_frame = frame;
++		observer_collect_battles(frame);
++		const auto& current = observer_battle_in_view;
++		const auto& next = observer_battle_offscreen;
++		observer_v3_last_best_viewport_score = current.score;
++		observer_v3_last_best_offscreen_score = next.score;
++		observer_v3_last_live_viewport_fight = current.score > 0.0;
++		if (current.score > 0.0) {
++			observer_last_battle_frame = frame;
++			observer_v3_last_target_position = current.center;
++		}
++		observer_v3_last_stale_viewport_fight_hold = current.score == 0.0 && observer_last_battle_frame >= 0 &&
++			frame - observer_last_battle_frame < 5 * observer_frames_per_second;
++		if (!observer_should_cut(frame)) {
++			observer_pending_since = -1;
++		} else {
++			if (observer_pending_since < 0 || observer_distance_sq(next.center, observer_pending_scene.center) >
++				observer_battle_radius * observer_battle_radius) {
++				observer_pending_since = frame;
++			}
++			observer_pending_scene = next;
++			if (frame - observer_pending_since >= 2 * observer_frames_per_second) {
++				const xy previous_center = current.score > 0.0 || observer_v3_last_stale_viewport_fight_hold
++					? observer_v3_last_target_position : observer_view_center_position();
++				observer_previous_scene = {previous_center, current.score, current.count};
++				observer_has_previous_scene = true;
++				observer_last_scene_change = frame;
++				observer_pending_since = -1;
++				observer_v3_last_action = 2;
++				observer_v3_last_apply_center_reason = 6;
++				observer_v3_last_target_position = next.center;
++				observer_last_battle_frame = frame;
++				observer_battle_in_view = next;
++				observer_v3_apply_center(next.center);
++				return;
++			}
++		}
++	}
++
++	if (observer_battle_in_view.score <= 0.0) return;
++	const xy center = observer_view_center_position();
++	const xy target = observer_battle_in_view.center;
++	auto pan_axis = [motion_frames](int distance, int size) {
++		const int outside_center = std::max(0, std::abs(distance) - size / 8);
++		const int step = std::min(outside_center, std::min(7 * motion_frames, outside_center / 6 + 1));
++		return distance < 0 ? -step : step;
++	};
++	const xy pan(pan_axis(target.x - center.x, int(ui.view_width)), pan_axis(target.y - center.y, int(ui.view_height)));
++	if (pan == xy()) return;
++	observer_v3_last_action = 1;
++	observer_v3_last_apply_center_reason = 8;
++	observer_v3_apply_center(center + pan);
++}
